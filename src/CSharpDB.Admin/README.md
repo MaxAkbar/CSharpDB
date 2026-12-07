@@ -39,6 +39,8 @@ database objects.
   insert/update/delete totals in the apply confirmation
 - ETL pipeline designer, JSON package editor, stored pipeline catalog, and run
   history views
+- [Jobs & Scheduling](../CSharpDB.Jobs/README.md) for saved SQL, pipelines, and
+  backups, with host activation, schedule previews, cancellation, and durable history
 - form designer and data-entry tabs from `CSharpDB.Admin.Forms`
 - report designer and preview tabs from `CSharpDB.Admin.Reports`
 

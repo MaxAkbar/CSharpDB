@@ -28,7 +28,8 @@ public enum TabKind
     DefinitionExplorer,
     DatabaseDocumenter,
     TestDataGenerator,
-    DataProfiler
+    DataProfiler,
+    Jobs
 }
 
 public sealed class TabDescriptor

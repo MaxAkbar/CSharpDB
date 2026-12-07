@@ -30,8 +30,11 @@ public sealed class DatabaseClientHolder : ICSharpDbClient, ICSharpDbDefinitionC
     private readonly Dictionary<ICSharpDbClient, TaskCompletionSource<bool>> _observabilityDrainSignals =
         new(ReferenceEqualityComparer.Instance);
     private Task? _disposeTask;
+    private readonly SemaphoreSlim _replacementGate = new(1, 1);
 
     public event Action? DatabaseChanged;
+    public event Func<Task>? DatabaseChanging;
+    public event Action? DatabaseChangeCompleted;
     public Task<DefinitionCatalogPage> ReadDefinitionCatalogAsync(string? continuationToken = null, int pageSize = 64, CancellationToken ct = default)
         => _inner is ICSharpDbDefinitionCatalogReader reader
             ? reader.ReadDefinitionCatalogAsync(continuationToken, pageSize, ct)
@@ -254,7 +257,17 @@ public sealed class DatabaseClientHolder : ICSharpDbClient, ICSharpDbDefinitionC
         ICSharpDbShardAdminClient? newShardAdmin,
         CSharpDbClientOptions? newBaseClientOptions)
     {
+        await _replacementGate.WaitAsync();
+        try { await ReplaceClientCoreAsync(newClient, newShardAdmin, newBaseClientOptions); }
+        finally { _replacementGate.Release(); }
+    }
+
+    private async Task ReplaceClientCoreAsync(ICSharpDbClient newClient, ICSharpDbShardAdminClient? newShardAdmin, CSharpDbClientOptions? newBaseClientOptions)
+    {
         ArgumentNullException.ThrowIfNull(newClient);
+
+        if (DatabaseChanging is { } changing)
+            foreach (Func<Task> handler in changing.GetInvocationList()) await handler();
 
         ICSharpDbClient old;
         ICSharpDbShardAdminClient? oldShardAdmin;
@@ -293,6 +306,7 @@ public sealed class DatabaseClientHolder : ICSharpDbClient, ICSharpDbDefinitionC
             await oldShardAdmin.DisposeAsync().ConfigureAwait(false);
 
         await old.DisposeAsync().ConfigureAwait(false);
+        DatabaseChangeCompleted?.Invoke();
     }
 
     private void PublishDatabaseChanged()

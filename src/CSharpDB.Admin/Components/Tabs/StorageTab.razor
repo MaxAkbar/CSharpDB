@@ -4,6 +4,7 @@
 @using System.Text.Json
 @using System.Text.Json.Serialization
 @inject ICSharpDbClient DbClient
+@inject TabManagerService TabManager
 @inject ToastService Toast
 @inject DatabaseChangeService Changes
 @inject IConfiguration Configuration
@@ -256,6 +257,7 @@
                         <button class="toolbar-btn" @onclick="RunBackupAsync" disabled="@(Busy || string.IsNullOrWhiteSpace(_backupPath))">
                             <i class="bi bi-download"></i> Backup
                         </button>
+                        <button class="toolbar-btn" disabled="@Busy" @onclick="() => TabManager.OpenJobsTab(CSharpDB.Client.Jobs.JobKind.Backup)"><i class="bi bi-calendar-check"></i> Schedule backup</button>
                     </div>
 
                     <div class="storage-action-row">

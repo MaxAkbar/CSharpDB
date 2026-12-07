@@ -24,6 +24,8 @@ internal sealed class AdminHostProcess : IAsyncDisposable
     private Process? _process;
     private Task? _stdoutTask;
     private Task? _stderrTask;
+    private Uri? _adminUri;
+    private string? _token;
 
     public async Task<AdminHostSession> StartAsync(Action<string> reportStatus, CancellationToken ct)
     {
@@ -32,6 +34,8 @@ internal sealed class AdminHostProcess : IAsyncDisposable
         int port = ReserveLoopbackPort();
         string token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         var adminUri = new Uri($"http://127.0.0.1:{port}/");
+        _adminUri = adminUri;
+        _token = token;
 
         string timestamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss");
         string stdoutPath = Path.Combine(DesktopPaths.LogDirectory, $"admin-{timestamp}.stdout.log");
@@ -69,19 +73,32 @@ internal sealed class AdminHostProcess : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        _logCancellation.Cancel();
-
         if (_process is { HasExited: false } process)
         {
             try
             {
-                process.Kill(entireProcessTree: true);
-                await process.WaitForExitAsync();
+                using var drain = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                try
+                {
+                    using var client = new HttpClient { BaseAddress = _adminUri, Timeout = TimeSpan.FromSeconds(5) };
+                    using var request = new HttpRequestMessage(HttpMethod.Post, "_desktop/shutdown");
+                    request.Headers.TryAddWithoutValidation(DesktopShellTokenHeaderName, _token);
+                    using var response = await client.SendAsync(request, drain.Token);
+                    response.EnsureSuccessStatusCode();
+                    await process.WaitForExitAsync(drain.Token);
+                }
+                catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+                {
+                    if (!process.HasExited) process.Kill(entireProcessTree: true);
+                    await process.WaitForExitAsync();
+                }
             }
             catch (InvalidOperationException)
             {
             }
         }
+
+        _logCancellation.Cancel();
 
         if (_stdoutTask is not null || _stderrTask is not null)
         {

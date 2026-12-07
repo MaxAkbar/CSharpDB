@@ -83,6 +83,20 @@ public sealed class TabManagerService
         return tab;
     }
 
+    public TabDescriptor OpenJobsTab(CSharpDB.Client.Jobs.JobKind? kind = null, string? sourceName = null, string? backupDirectory = null)
+    {
+        var tab = _tabs.FirstOrDefault(t => t.Kind == TabKind.Jobs)
+            ?? new TabDescriptor("jobs", "Jobs & Scheduling", "bi-calendar-check", TabKind.Jobs);
+        if (kind is not null)
+        {
+            tab.State["JobDraft"] = new CSharpDB.Client.Jobs.JobDefinition
+            { Kind = kind.Value, SourceName = sourceName ?? "", BackupDirectory = backupDirectory ?? "", Name = sourceName is null ? "Database backup" : sourceName + " schedule" };
+            tab.State["JobRequest"] = new object();
+        }
+        OpenTab(tab);
+        return tab;
+    }
+
     public TabDescriptor OpenTestDataGeneratorTab(string? table = null)
     {
         var tab = _tabs.FirstOrDefault(t => t.Kind == TabKind.TestDataGenerator

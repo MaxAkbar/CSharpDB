@@ -1,6 +1,7 @@
 using CSharpDB.Api;
 using CSharpDB.Api.Security;
 using CSharpDB.Client;
+using CSharpDB.Jobs;
 using CSharpDB.Daemon.Configuration;
 using CSharpDB.Daemon.Grpc;
 using CSharpDB.Observability;
@@ -38,6 +39,11 @@ builder.Services.AddSingleton<ICSharpDbClient>(sp =>
 });
 builder.Services.Configure<CSharpDbApiSecurityOptions>(
     builder.Configuration.GetSection("CSharpDB:Daemon:Security"));
+builder.Services.AddSingleton<JobsHostService>(sp => new JobsHostService(
+    () => { var client = sp.GetRequiredService<ICSharpDbClient>(); return new JobsConnection(client, client.DataSource, IsReady: () => sp.GetRequiredService<CSharpDbHostState>().Snapshot.IsReady); },
+    Environment.MachineName + " / Daemon", sp.GetRequiredService<ILogger<JobsHostService>>()));
+builder.Services.AddSingleton<ICSharpDbJobsClient>(sp => sp.GetRequiredService<JobsHostService>());
+builder.Services.AddHostedService(sp => sp.GetRequiredService<JobsHostService>());
 
 if (enableRestApi)
 {

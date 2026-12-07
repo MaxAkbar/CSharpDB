@@ -52,9 +52,12 @@
                 <div class="tree-group-header compact">
                     <i class="bi bi-tools icon-system"></i>
                     <span>Tools</span>
-                    <span class="group-count">10</span>
+                    <span class="group-count">11</span>
                 </div>
                 <div class="tree-items">
+                    <button class="tree-item command-item @(TabManager.ActiveTab?.Kind == TabKind.Jobs ? "active" : "")" @onclick="() => TabManager.OpenJobsTab()">
+                        <i class="bi bi-calendar-check icon-system"></i><span class="item-label">Jobs &amp; Scheduling</span><span class="item-hint">automate tasks</span>
+                    </button>
                     <button class="tree-item command-item @(IsActiveCompareDeploy() ? "active" : "")"
                             @onclick="() => TabManager.OpenCompareDeployTab()">
                         <i class="bi bi-file-earmark-diff icon-system"></i>

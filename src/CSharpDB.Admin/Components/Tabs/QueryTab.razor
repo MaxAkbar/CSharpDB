@@ -9,6 +9,7 @@
 @using CSharpDB.Sql
 @inject ICSharpDbClient DbClient
 @inject DatabaseClientHolder DbHolder
+@inject TabManagerService TabManager
 @inject IJSRuntime JS
 @inject DatabaseChangeService Changes
 @inject ToastService Toast
@@ -121,6 +122,8 @@
                     disabled="@(_loadingSavedQueries || string.IsNullOrWhiteSpace(_selectedSavedQueryName))">
                 <i class="bi bi-download"></i> Load
             </button>
+            <button class="toolbar-btn" disabled="@(_loadingSavedQueries || string.IsNullOrWhiteSpace(_selectedSavedQueryName))"
+                    @onclick="() => TabManager.OpenJobsTab(CSharpDB.Client.Jobs.JobKind.Sql, _selectedSavedQueryName)"><i class="bi bi-calendar-check"></i> Schedule saved query</button>
             <button class="toolbar-btn"
                     @onclick="RefreshSavedQueriesAsync"
                     disabled="@_loadingSavedQueries"

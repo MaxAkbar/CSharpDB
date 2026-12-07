@@ -142,6 +142,7 @@ public static class CSharpDbRestApiHostExtensions
         api.MapSavedQueryEndpoints();
         api.MapSqlEndpoints();
         api.MapPipelineEndpoints();
+        api.MapJobsEndpoints();
         api.MapTransactionEndpoints();
         api.MapCollectionEndpoints();
         api.MapSchemaEndpoints();

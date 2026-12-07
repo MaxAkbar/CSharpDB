@@ -1,5 +1,76 @@
 syntax = "proto3";
 
+message JobScheduleMessage {
+  int32 kind = 1;
+  string time_zone_id = 2;
+  string anchor_utc = 3;
+  int32 interval_minutes = 4;
+  int32 hour = 5;
+  int32 minute = 6;
+  repeated int32 weekdays = 7;
+  string cron = 8;
+}
+message JobDefinitionMessage {
+  string id = 1;
+  string name = 2;
+  int32 kind = 3;
+  string source_name = 4;
+  string backup_directory = 5;
+  JobScheduleMessage schedule = 6;
+  int32 misfire_policy = 7;
+  int32 timeout_minutes = 8;
+  bool enabled = 9;
+  bool archived = 10;
+  int32 revision = 11;
+  string next_run_utc = 12;
+  string updated_utc = 13;
+}
+message JobRunMessage {
+  string id = 1;
+  string job_id = 2;
+  string job_name = 3;
+  string request_key = 4;
+  bool manual = 5;
+  int32 status = 6;
+  string scheduled_utc = 7;
+  string missed_through_utc = 8;
+  string started_utc = 9;
+  string completed_utc = 10;
+  string host = 11;
+  JobDefinitionMessage definition = 12;
+  string source_snapshot = 13;
+  string source_sha256 = 14;
+  google.protobuf.Int32Value source_revision = 15;
+  string pipeline_run_id = 16;
+  string backup_path = 17;
+  string manifest_path = 18;
+  int64 rows_read = 19;
+  int64 rows_affected = 20;
+  int64 rows_rejected = 21;
+  string message = 22;
+}
+message JobsStatusMessage {
+  bool supported = 1;
+  bool activated = 2;
+  bool ready = 3;
+  string host = 4;
+  string message = 5;
+  int32 queue_depth = 6;
+  string active_run_id = 7;
+  string last_dispatch_utc = 8;
+  string last_error = 9;
+}
+message JobsActivationMessage { bool activated = 1; }
+message JobsListRequest { bool include_archived = 1; }
+message JobsListResponse { repeated JobDefinitionMessage items = 1; }
+message JobsEnabledMessage { string id = 1; bool enabled = 2; }
+message JobsIdMessage { string id = 1; }
+message JobsRunNowMessage { string id = 1; string request_key = 2; }
+message JobsRunsRequest { string job_id = 1; int32 offset = 2; int32 limit = 3; }
+message JobRunPageMessage { repeated JobRunMessage items = 1; int32 total = 2; int32 offset = 3; }
+message JobValidationMessage { repeated string errors = 1; repeated string next_occurrences = 2; }
+
+
 option csharp_namespace = "CSharpDB.Client.Grpc";
 
 package csharpdb.rpc;
@@ -11,6 +82,16 @@ import "google/protobuf/timestamp.proto";
 import "google/protobuf/wrappers.proto";
 
 service CSharpDbRpc {
+  rpc GetJobsStatus (google.protobuf.Empty) returns (JobsStatusMessage);
+  rpc SetJobsActivation (JobsActivationMessage) returns (google.protobuf.Empty);
+  rpc ListJobs (JobsListRequest) returns (JobsListResponse);
+  rpc SaveJob (JobDefinitionMessage) returns (JobDefinitionMessage);
+  rpc SetJobEnabled (JobsEnabledMessage) returns (google.protobuf.Empty);
+  rpc ArchiveJob (JobsIdMessage) returns (google.protobuf.Empty);
+  rpc ValidateJob (JobDefinitionMessage) returns (JobValidationMessage);
+  rpc RunJobNow (JobsRunNowMessage) returns (JobRunMessage);
+  rpc CancelJobRun (JobsIdMessage) returns (google.protobuf.Empty);
+  rpc GetJobRuns (JobsRunsRequest) returns (JobRunPageMessage);
   rpc ReadDefinitionCatalog (DefinitionCatalogRequest) returns (DefinitionCatalogResponse);
   rpc GetInfo (google.protobuf.Empty) returns (DatabaseInfoMessage);
   rpc GetShardMap (google.protobuf.Empty) returns (ShardMapSnapshotMessage);

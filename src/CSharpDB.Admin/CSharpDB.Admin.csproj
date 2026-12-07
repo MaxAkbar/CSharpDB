@@ -9,6 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\CSharpDB.Jobs\CSharpDB.Jobs.csproj" />
     <ProjectReference Include="..\CSharpDB.Primitives\CSharpDB.Primitives.csproj" />
     <ProjectReference Include="..\CSharpDB.Sql\CSharpDB.Sql.csproj" />
     <ProjectReference Include="..\CSharpDB.CodeModules\CSharpDB.CodeModules.csproj" />
