@@ -27,7 +27,8 @@ public enum TabKind
     CompareDeploy,
     DefinitionExplorer,
     DatabaseDocumenter,
-    TestDataGenerator
+    TestDataGenerator,
+    DataProfiler
 }
 
 public sealed class TabDescriptor

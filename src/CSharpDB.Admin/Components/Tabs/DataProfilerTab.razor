@@ -1,0 +1,189 @@
+@using CSharpDB.DevOps
+@using System.Globalization
+@using System.Text.Json
+@inject DatabaseClientHolder DbHolder
+@inject DatabaseChangeService Changes
+@inject IJSRuntime JS
+@implements IDisposable
+
+<div class="data-profiler">
+    <header class="profiler-toolbar">
+        <div><h1>Data Profiler</h1><p>Explore column quality and value distributions. Your data is read only.</p></div>
+        <button class="toolbar-btn" disabled="@(_report is null || _loading || _stale)" @onclick="ExportAsync">Export JSON</button>
+    </header>
+    <div class="profiler-controls">
+        <label>Table<select @bind="_table" @bind:after="ClearReport" disabled="@_loading"><option value="">Choose a table</option>
+            @foreach (string table in _tables) { <option value="@table">@table</option> }
+        </select></label>
+        <label>Row limit<input type="number" min="1" max="100000" @bind="_rowLimit" @bind:after="ClearReport" disabled="@_loading" /></label>
+        <button class="toolbar-btn primary" disabled="@(_loading || string.IsNullOrEmpty(_table) || _rowLimit is < 1 or > 100000)" @onclick="ProfileAsync">Profile table</button>
+        @if (_loading) { <button class="toolbar-btn" @onclick="Cancel">Cancel</button> }
+        <button class="toolbar-btn" disabled="@_loading" @onclick="LoadTablesAsync">Refresh tables</button>
+    </div>
+    @if (_error is not null) { <div class="error" role="alert">@_error</div> }
+    @if (_message is not null) { <div class="notice" role="status">@_message</div> }
+    @if (_loading) { <div class="notice" role="status">@(_profiling ? "Reading table values…" : "Loading tables…")</div> }
+    @if (_stale && _report is not null) { <div class="notice">Data or schema changed. Run the profile again to refresh these results.</div> }
+    @if (_report is { } report)
+    {
+        <div class="profile-summary">
+            <strong>@report.TableName</strong><span>@report.RowsExamined.ToString("N0") rows examined</span>
+            <span>@(report.HasMoreRows ? "Limited scan — more rows exist" : "Complete table scan")</span>
+            <span>@report.Elapsed.TotalSeconds.ToString("N2") s · @report.CapturedUtc.ToLocalTime().ToString("g")</span>
+        </div>
+        @if (report.HasMoreRows) { <p class="notice">Statistics cover only the first @report.RowsExamined.ToString("N0") rows returned, not a random sample or an estimate for the whole table.</p> }
+        @if (report.RowsExamined == 0) { <p class="notice">This table is empty. Value ranges and averages are unavailable.</p> }
+        <div class="profile-workspace">
+            <section class="columns" aria-label="Column profiles">
+                <table><thead><tr><th>Column</th><th>Type</th><th>Nulls</th><th>Distinct</th><th>Repeated</th></tr></thead><tbody>
+                    @foreach (var column in report.Columns)
+                    {
+                        <tr class="@(_selected == column.Name ? "selected" : "")">
+                            <td><button class="column-link" @onclick="() => _selected = column.Name">@column.Name</button></td>
+                            <td>@column.DataType</td><td>@column.NullCount.ToString("N0") (@column.NullPercentage.ToString("N1")%)</td>
+                            <td>@(column.DistinctCount?.ToString("N0") ?? $"≥ {column.DistinctLowerBound:N0}")</td>
+                            <td>@(column.RepeatedValueCount?.ToString("N0") ?? "Unavailable")</td>
+                        </tr>
+                    }
+                </tbody></table>
+                <p class="hint">Distinct and repeated counts exclude nulls. Repeated counts are occurrences beyond the first of each value. Text equality follows the column's BINARY or NOCASE collation.</p>
+            </section>
+            @if (report.Columns.FirstOrDefault(c => c.Name == _selected) is { } selected)
+            {
+                <section class="column-detail" aria-label="Selected column details">
+                    <h2>@selected.Name</h2><p class="hint">@selected.DataType @(selected.Collation is null ? "" : $"· {selected.Collation}")</p>
+                    <label>Nulls: @selected.NullPercentage.ToString("N1")%<meter min="0" max="100" value="@selected.NullPercentage.ToString(CultureInfo.InvariantCulture)"></meter></label>
+                    @if (selected.Minimum is not null)
+                    {
+                        <dl><dt>Minimum</dt><dd>@selected.Minimum</dd><dt>Maximum</dt><dd>@selected.Maximum</dd><dt>Mean (approximate)</dt><dd>@(selected.NumericMean?.ToString("G8", CultureInfo.InvariantCulture) ?? "Unavailable")</dd></dl>
+                    }
+                    @if (selected.NonFiniteCount > 0) { <p class="notice">@selected.NonFiniteCount non-finite values excluded from the numeric range and mean.</p> }
+                    @if (selected.MinimumLength is not null)
+                    {
+                        <dl><dt>Length range (@(selected.DataType == "Blob" ? "bytes" : "UTF-16 units"))</dt><dd>@selected.MinimumLength – @selected.MaximumLength</dd>
+                            @if (selected.DataType == "Text") { <dt>Empty strings</dt><dd>@selected.EmptyStringCount</dd><dt>Whitespace only</dt><dd>@selected.WhitespaceOnlyCount</dd> }
+                        </dl>
+                    }
+                    <h3>Common values</h3><p class="hint">Percentages use all examined rows. Value labels are shortened; counts use full values.</p>
+                    @if (selected.FrequencyNotice is not null) { <p class="notice">@selected.FrequencyNotice</p> }
+                    else if (selected.TopValues.Count == 0) { <p>No non-null values.</p> }
+                    else
+                    {
+                        @foreach (var value in selected.TopValues)
+                        {
+                            <div class="frequency"><code>@value.Value</code><span>@value.Count.ToString("N0") · @value.Percentage.ToString("N1")%</span>
+                                <meter aria-label="@($"Frequency of {value.Value}")" min="0" max="100" value="@value.Percentage.ToString(CultureInfo.InvariantCulture)"></meter></div>
+                        }
+                    }
+                </section>
+            }
+        </div>
+    }
+    else if (!_loading) { <div class="empty">Choose a table and run a profile to inspect missing values, repeated values, numeric ranges, and text lengths. The default limit is 10,000 rows.</div> }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public TabDescriptor Tab { get; set; } = null!;
+    private IReadOnlyList<string> _tables = [];
+    private string _table = "";
+    private string? _selected, _error, _message, _routeKeyspace, _routeKey;
+    private int _rowLimit = 10_000, _generation, _changeVersion;
+    private bool _loading, _profiling, _stale, _disposed;
+    private object? _seed;
+    private DataProfileReport? _report;
+    private CancellationTokenSource? _cts;
+
+    protected override async Task OnInitializedAsync()
+    {
+        DbHolder.DatabaseChanged += DatabaseChanged;
+        Changes.Changed += DataChanged;
+        await LoadTablesAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_routeKeyspace != Tab.RouteKeyspace || _routeKey != Tab.RouteKey) await LoadTablesAsync();
+        ApplySeed();
+    }
+
+    private void ApplySeed()
+    {
+        object? request = Tab.State.GetValueOrDefault("ProfilerRequest");
+        if (request is null || ReferenceEquals(request, _seed)) return;
+        _seed = request;
+        if (Tab.State.GetValueOrDefault("ProfilerTable") is string table && _tables.Contains(table, StringComparer.OrdinalIgnoreCase))
+        {
+            _cts?.Cancel(); ++_generation; _loading = false; _cts = null;
+            _table = _tables.First(t => t.Equals(table, StringComparison.OrdinalIgnoreCase));
+            ClearReport();
+        }
+    }
+
+    private async Task LoadTablesAsync()
+    {
+        _cts?.Cancel();
+        using var cts = new CancellationTokenSource(); _cts = cts;
+        int generation = ++_generation;
+        _routeKeyspace = Tab.RouteKeyspace; _routeKey = Tab.RouteKey;
+        _loading = true; _profiling = false; _error = null; _message = null; ClearReport(); _tables = [];
+        try
+        {
+            await using var lease = DbHolder.CaptureClient(Tab.RouteContext);
+            var tables = await Task.Run(() => new DataHygieneAdminService(lease.Client).GetUserTableNamesAsync(cts.Token), cts.Token);
+            if (!Current(generation) || !lease.IsCurrent || cts.IsCancellationRequested) return;
+            _tables = tables;
+            if (!_tables.Contains(_table)) _table = "";
+            _seed = null; ApplySeed();
+        }
+        catch (OperationCanceledException) { if (Current(generation)) _message = "Loading cancelled."; }
+        catch (Exception ex) { if (Current(generation)) _error = ex.Message; }
+        finally { if (ReferenceEquals(_cts, cts)) { _loading = false; _cts = null; } }
+    }
+
+    private async Task ProfileAsync()
+    {
+        if (_loading) return;
+        using var cts = new CancellationTokenSource(); _cts = cts;
+        int generation = ++_generation, changes = _changeVersion;
+        _loading = true; _profiling = true; _error = null; _message = null; ClearReport();
+        try
+        {
+            await using var lease = DbHolder.CaptureClient(Tab.RouteContext);
+            var options = new DataProfileOptions { TableName = _table, MaxRows = _rowLimit };
+            var report = await Task.Run(() => new DataProfileService().ProfileAsync(lease.Client, options, cts.Token), cts.Token);
+            if (!Current(generation) || !lease.IsCurrent || cts.IsCancellationRequested) return;
+            _report = report; _selected = report.Columns.FirstOrDefault()?.Name; _stale = changes != _changeVersion;
+        }
+        catch (OperationCanceledException) { if (Current(generation)) _message = "Profiling cancelled. No partial report was retained."; }
+        catch (Exception ex) { if (Current(generation)) _error = ex.Message; }
+        finally { if (ReferenceEquals(_cts, cts)) { _loading = false; _cts = null; } }
+    }
+
+    private async Task ExportAsync()
+    {
+        if (_report is null || _stale || _loading) return;
+        try
+        {
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/documenter.js");
+            using var stream = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(_report, new JsonSerializerOptions { WriteIndented = true }));
+            using var reference = new DotNetStreamReference(stream);
+            await module.InvokeVoidAsync("download", "data-profile.json", "application/json", reference);
+        }
+        catch (Exception ex) { if (!_disposed) _error = "Export failed: " + ex.Message; }
+    }
+
+    private bool Current(int generation) => !_disposed && generation == _generation;
+    private void ClearReport() { _report = null; _selected = null; _stale = false; }
+    private void Cancel() => _cts?.Cancel();
+    private void DataChanged() => _ = InvokeAsync(() => { if (!_disposed) { ++_changeVersion; _stale = true; StateHasChanged(); } });
+    private void DatabaseChanged()
+    {
+        _cts?.Cancel();
+        _ = InvokeAsync(async () => { if (!_disposed) { _table = ""; await LoadTablesAsync(); if (!_disposed) StateHasChanged(); } });
+    }
+    public void Dispose()
+    {
+        _disposed = true; ++_generation; _cts?.Cancel();
+        DbHolder.DatabaseChanged -= DatabaseChanged; Changes.Changed -= DataChanged;
+    }
+}

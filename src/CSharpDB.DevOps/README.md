@@ -30,8 +30,33 @@ Current report types:
 - `SchemaDiffReport` for schema differences
 - `DataDiffReport` for keyed row differences
 - `DriftReport` for combined schema and optional data drift
+- `DataProfileReport` for bounded table and column statistics
 
 ## Main Components
+
+### Data Profiler
+
+`DataProfileService.ProfileAsync(client, options, ct)` reads a table through
+`ICSharpDbClient` using a quoted SELECT with `LIMIT MaxRows + 1`. The extra row
+only determines `HasMoreRows`; every statistic describes `RowsExamined`.
+`DataProfileOptions` defaults to 10,000 rows, 1,000 distinct values per column,
+and ten common values. The supported limits are 100,000 rows, 256 columns,
+1,000 distinct values, and twenty common values.
+
+Column reports include null counts and percentages, distinct non-null values,
+repeated occurrences beyond the first, common-value counts, numeric min/max and
+approximate mean, text/blob lengths, empty strings, and whitespace-only strings.
+Text equality respects BINARY/NOCASE. Non-finite numbers are counted separately
+and excluded from numeric ranges and means. Integer/decimal extrema are formatted
+without conversion through floating point. Null percentages use all examined rows.
+
+When distinct tracking exceeds its limit or encounters a string longer than
+1,024 UTF-16 units or a blob over 512 bytes, `DistinctCount` and
+`RepeatedValueCount` are null and `TopValues` is empty. `DistinctLowerBound` and
+`FrequencyNotice` explain what is known. Value display labels are truncated;
+equality uses complete values within the tracking limits. These bounds limit
+frequency state; the client still materializes the limited query result.
+Cancellation or query failure returns no report. No data or schema writes occur.
 
 ### Schema Compare
 

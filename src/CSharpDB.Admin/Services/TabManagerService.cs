@@ -66,7 +66,22 @@ public sealed class TabManagerService
             or TabKind.DataHygiene
             or TabKind.DefinitionExplorer
             or TabKind.DatabaseDocumenter
-            or TabKind.TestDataGenerator;
+            or TabKind.TestDataGenerator
+            or TabKind.DataProfiler;
+
+    public TabDescriptor OpenDataProfilerTab(string? table = null)
+    {
+        var tab = _tabs.FirstOrDefault(t => t.Kind == TabKind.DataProfiler
+            && t.RouteKeyspace == ActiveTab?.RouteKeyspace && t.RouteKey == ActiveTab?.RouteKey)
+            ?? new TabDescriptor($"profiler:{Guid.NewGuid():N}", "Data Profiler", "bi-bar-chart", TabKind.DataProfiler);
+        if (table is not null)
+        {
+            tab.State["ProfilerTable"] = table;
+            tab.State["ProfilerRequest"] = new object();
+        }
+        OpenTab(tab);
+        return tab;
+    }
 
     public TabDescriptor OpenTestDataGeneratorTab(string? table = null)
     {
