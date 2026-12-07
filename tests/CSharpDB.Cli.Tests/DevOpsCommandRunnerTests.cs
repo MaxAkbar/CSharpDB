@@ -1,10 +1,95 @@
 using System.Text.Json;
+using CSharpDB.Client;
+using CSharpDB.DevOps;
 using CSharpDB.Engine;
 
 namespace CSharpDB.Cli.Tests;
 
 public sealed class DevOpsCommandRunnerTests
 {
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task CompareData_ScriptOutIgnoresPreviewLimit_AndJsonStaysBounded(int? maxPreview)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        string sourcePath = NewTempFilePath(".source.db");
+        string targetPath = NewTempFilePath(".target.db");
+        string scriptPath = NewTempFilePath(".sql");
+        try
+        {
+            await using (var source = await Database.OpenAsync(sourcePath, ct))
+            {
+                await source.ExecuteAsync("CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT);", ct);
+                await source.ExecuteAsync("INSERT INTO customers VALUES " + string.Join(",", Enumerable.Range(1, 121).Select(i => $"({i}, 'source')")) + ";", ct);
+            }
+            await using (var target = await Database.OpenAsync(targetPath, ct))
+            {
+                await target.ExecuteAsync("CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT);", ct);
+                await target.ExecuteAsync("INSERT INTO customers VALUES (1, 'old'), (122, 'delete');", ct);
+            }
+            List<string> args = ["compare", "data", sourcePath, targetPath, "--table", "customers", "--json", "--script-out", scriptPath];
+            if (maxPreview is { } limit) args.AddRange(["--max-preview", limit.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+            var output = new StringWriter();
+            var error = new StringWriter();
+            Assert.Equal(InspectorCommandRunner.ExitOk, await DevOpsCommandRunner.RunAsync([.. args], output, error, ct));
+            Assert.Empty(error.ToString());
+            using var json = JsonDocument.Parse(output.ToString());
+            Assert.Equal(maxPreview ?? 100, json.RootElement.GetProperty("rows").GetArrayLength());
+            var summary = json.RootElement.GetProperty("summary");
+            Assert.Equal(maxPreview ?? 100, summary.GetProperty("previewRowCount").GetInt32());
+            Assert.Equal(120, summary.GetProperty("sourceOnlyRows").GetInt32());
+            Assert.Equal(1, summary.GetProperty("changedRows").GetInt32());
+            Assert.Equal(1, summary.GetProperty("targetOnlyRows").GetInt32());
+            Assert.DoesNotContain(json.RootElement.EnumerateObject(), p => p.Name.Contains("Script", StringComparison.OrdinalIgnoreCase));
+
+            await using var sourceClient = CSharpDbClient.Create(new CSharpDbClientOptions { DataSource = sourcePath });
+            await using var targetClient = CSharpDbClient.Create(new CSharpDbClientOptions { DataSource = targetPath });
+            string script = await File.ReadAllTextAsync(scriptPath, ct);
+            Assert.Null((await targetClient.ExecuteSqlAsync(script, ct)).Error);
+            var report = await new DataComparisonService().CompareAsync(new ClientDataCompareTarget(sourceClient), new ClientDataCompareTarget(targetClient),
+                new DataCompareOptions { TableName = "customers", MaxPreviewRows = 0 }, ct);
+            Assert.False(report.Summary.HasDifferences);
+        }
+        finally
+        {
+            DeleteIfExists(sourcePath); DeleteIfExists(sourcePath + ".wal");
+            DeleteIfExists(targetPath); DeleteIfExists(targetPath + ".wal");
+            DeleteIfExists(scriptPath);
+        }
+    }
+
+    [Fact]
+    public async Task CompareData_CancelledGenerationDoesNotReplaceScriptFile()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        string sourcePath = NewTempFilePath(".source.db");
+        string targetPath = NewTempFilePath(".target.db");
+        string scriptPath = NewTempFilePath(".sql");
+        try
+        {
+            await using (var source = await Database.OpenAsync(sourcePath, ct))
+                await source.ExecuteAsync("CREATE TABLE items (id INTEGER PRIMARY KEY);", ct);
+            await using (var target = await Database.OpenAsync(targetPath, ct))
+                await target.ExecuteAsync("CREATE TABLE items (id INTEGER PRIMARY KEY);", ct);
+            await File.WriteAllTextAsync(scriptPath, "existing script", ct);
+            using var cancellation = new CancellationTokenSource();
+            cancellation.Cancel();
+            int exit = await DevOpsCommandRunner.RunAsync(
+                ["compare", "data", sourcePath, targetPath, "--table", "items", "--script-out", scriptPath],
+                new StringWriter(), new StringWriter(), cancellation.Token);
+            Assert.Equal(InspectorCommandRunner.ExitError, exit);
+            Assert.Equal("existing script", await File.ReadAllTextAsync(scriptPath, ct));
+        }
+        finally
+        {
+            DeleteIfExists(sourcePath); DeleteIfExists(sourcePath + ".wal");
+            DeleteIfExists(targetPath); DeleteIfExists(targetPath + ".wal");
+            DeleteIfExists(scriptPath);
+        }
+    }
+
     [Fact]
     public async Task CompareSchema_JsonAndScriptOut_Works()
     {

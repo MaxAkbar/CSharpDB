@@ -16,6 +16,7 @@ public sealed class DataComparisonService
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(options);
+        ct.ThrowIfCancellationRequested();
 
         if (string.IsNullOrWhiteSpace(options.TableName))
             throw new ArgumentException("Data compare requires a table name.", nameof(options));
@@ -35,18 +36,28 @@ public sealed class DataComparisonService
             await LoadRowsByKeyAsync(target, targetSchema, keyColumns, ct);
 
         var changes = new List<DataDiffRow>();
+        StringBuilder? syncScript = options.IncludeSyncScript ? new StringBuilder() : null;
         int sourceOnly = 0;
         int targetOnly = 0;
         int changed = 0;
         int compared = 0;
         int maxPreviewRows = Math.Max(0, options.MaxPreviewRows);
 
+        void RecordChange(DataDiffRow row)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (syncScript is not null)
+                AppendSyncStatement(syncScript, sourceSchema.TableName, keyColumns, row);
+            AddPreview(changes, maxPreviewRows, row);
+        }
+
         foreach (var (key, sourceRow) in sourceRows.OrderBy(kvp => kvp.Key.Display, StringComparer.Ordinal))
         {
+            ct.ThrowIfCancellationRequested();
             if (!targetRows.TryGetValue(key, out IReadOnlyDictionary<string, object?>? targetRow))
             {
                 sourceOnly++;
-                AddPreview(changes, maxPreviewRows, new DataDiffRow
+                RecordChange(new DataDiffRow
                 {
                     ChangeKind = DataChangeKind.SourceOnly,
                     Key = key.Values,
@@ -61,7 +72,7 @@ public sealed class DataComparisonService
                 continue;
 
             changed++;
-            AddPreview(changes, maxPreviewRows, new DataDiffRow
+            RecordChange(new DataDiffRow
             {
                 ChangeKind = DataChangeKind.Changed,
                 Key = key.Values,
@@ -73,11 +84,12 @@ public sealed class DataComparisonService
 
         foreach (var (key, targetRow) in targetRows.OrderBy(kvp => kvp.Key.Display, StringComparer.Ordinal))
         {
+            ct.ThrowIfCancellationRequested();
             if (sourceRows.ContainsKey(key))
                 continue;
 
             targetOnly++;
-            AddPreview(changes, maxPreviewRows, new DataDiffRow
+            RecordChange(new DataDiffRow
             {
                 ChangeKind = DataChangeKind.TargetOnly,
                 Key = key.Values,
@@ -85,6 +97,8 @@ public sealed class DataComparisonService
             });
         }
 
+        string? completeSyncScriptBody = syncScript?.ToString();
+        ct.ThrowIfCancellationRequested();
         return new DataDiffReport
         {
             Source = source.Descriptor,
@@ -92,6 +106,7 @@ public sealed class DataComparisonService
             TableName = sourceSchema.TableName,
             KeyColumns = keyColumns,
             Rows = changes,
+            CompleteSyncScriptBody = completeSyncScriptBody,
             Warnings = hasRowVersion
                 ? ["ROWVERSION columns are store-generated. Token values are excluded from comparison and sync SQL, and target tokens will be regenerated."]
                 : [],
@@ -113,6 +128,14 @@ public sealed class DataComparisonService
         ArgumentNullException.ThrowIfNull(report);
         if (report.KeyColumns.Count == 0)
             throw new InvalidOperationException("Data sync script generation requires stable key columns.");
+        if (report.Summary.UnmatchedRows != 0 || report.Rows.Any(row => row.ChangeKind is not
+            (DataChangeKind.SourceOnly or DataChangeKind.TargetOnly or DataChangeKind.Changed)))
+            throw new InvalidOperationException("Data sync script generation requires all differences to be resolved.");
+        if (report.CompleteSyncScriptBody is null &&
+            (report.Rows.Count(row => row.ChangeKind == DataChangeKind.SourceOnly) != report.Summary.SourceOnlyRows
+             || report.Rows.Count(row => row.ChangeKind == DataChangeKind.TargetOnly) != report.Summary.TargetOnlyRows
+             || report.Rows.Count(row => row.ChangeKind == DataChangeKind.Changed) != report.Summary.ChangedRows))
+            throw new InvalidOperationException("The report does not contain all data differences. Re-run comparison with IncludeSyncScript = true to generate a complete synchronization script.");
 
         var script = new StringBuilder();
         script.AppendLine("-- CSharpDB data sync preview");
@@ -125,37 +148,39 @@ public sealed class DataComparisonService
             script.AppendLine($"-- WARNING: {warning}");
         script.AppendLine();
 
-        foreach (DataDiffRow row in report.Rows)
+        if (report.CompleteSyncScriptBody is { } completeBody)
         {
-            switch (row.ChangeKind)
-            {
-                case DataChangeKind.SourceOnly:
-                    script.AppendLine(RenderInsert(report.TableName, row.SourceValues ?? throw new InvalidOperationException("Missing source row.")));
-                    break;
-                case DataChangeKind.TargetOnly:
-                    script.AppendLine(RenderDelete(report.TableName, report.KeyColumns, row.Key));
-                    break;
-                case DataChangeKind.Changed:
-                    script.AppendLine(RenderUpdate(
-                        report.TableName,
-                        report.KeyColumns,
-                        row.Key,
-                        row.SourceValues ?? throw new InvalidOperationException("Missing source row."),
-                        row.ChangedColumns));
-                    break;
-            }
+            script.Append(completeBody);
         }
-
-        if (report.Rows.Count < report.Summary.SourceOnlyRows + report.Summary.TargetOnlyRows + report.Summary.ChangedRows)
+        else
         {
-            script.AppendLine();
-            script.AppendLine("-- The report contains a preview only. Re-run with a larger preview limit before using this script.");
+            foreach (DataDiffRow row in report.Rows)
+                AppendSyncStatement(script, report.TableName, report.KeyColumns, row);
         }
 
         if (report.Summary.SourceOnlyRows + report.Summary.TargetOnlyRows + report.Summary.ChangedRows == 0)
             script.AppendLine("-- No data changes detected.");
 
         return script.ToString();
+    }
+
+    private static void AppendSyncStatement(StringBuilder script, string tableName, IReadOnlyList<string> keyColumns, DataDiffRow row)
+    {
+        switch (row.ChangeKind)
+        {
+            case DataChangeKind.SourceOnly:
+                script.AppendLine(RenderInsert(tableName, row.SourceValues ?? throw new InvalidOperationException("Missing source row.")));
+                break;
+            case DataChangeKind.TargetOnly:
+                script.AppendLine(RenderDelete(tableName, keyColumns, row.Key));
+                break;
+            case DataChangeKind.Changed:
+                script.AppendLine(RenderUpdate(tableName, keyColumns, row.Key,
+                    row.SourceValues ?? throw new InvalidOperationException("Missing source row."), row.ChangedColumns));
+                break;
+            default:
+                throw new InvalidOperationException("Data sync script generation requires all differences to be resolved.");
+        }
     }
 
     private static IReadOnlyList<string> ResolveKeyColumns(TableSchema schema, IReadOnlyList<string> requestedKeys)
@@ -231,6 +256,7 @@ public sealed class DataComparisonService
 
         await foreach (IReadOnlyDictionary<string, object?> row in target.ReadRowsAsync(schema, ct))
         {
+            ct.ThrowIfCancellationRequested();
             RowKey key = RowKey.Create(schema, keyColumns, row);
             IReadOnlyDictionary<string, object?> comparableRow = ExcludeRowVersionValues(schema, row);
             if (!rows.TryAdd(key, comparableRow))

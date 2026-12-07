@@ -13,6 +13,8 @@ public sealed class DataCompareOptions
     public required string TableName { get; init; }
     public IReadOnlyList<string> KeyColumns { get; init; } = [];
     public int MaxPreviewRows { get; init; } = 100;
+    /// <summary>Capture all synchronization statements independently of the report's preview limit.</summary>
+    public bool IncludeSyncScript { get; init; }
 }
 
 public sealed class DataDiffReport
@@ -25,6 +27,9 @@ public sealed class DataDiffReport
     public required IReadOnlyList<DataDiffRow> Rows { get; init; }
     public IReadOnlyList<string> Warnings { get; init; } = [];
     public DateTime GeneratedUtc { get; init; } = DateTime.UtcNow;
+
+    // Prepared SQL stays in-process; serialized reports contain only the bounded row preview.
+    internal string? CompleteSyncScriptBody { get; init; }
 }
 
 public sealed class DataDiffSummary

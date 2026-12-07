@@ -32,6 +32,9 @@ database objects.
   related object options, direct table script-out actions from selected tables,
   script preview, and confirmation-gated script apply to writable database
   targets
+- complete single-table data synchronization scripts in Compare / Deploy and
+  data drift workflows, with independently bounded row previews and full
+  insert/update/delete totals in the apply confirmation
 - ETL pipeline designer, JSON package editor, stored pipeline catalog, and run
   history views
 - form designer and data-entry tabs from `CSharpDB.Admin.Forms`

@@ -85,9 +85,17 @@ The report includes:
 - Preview rows capped by `MaxPreviewRows`
 - Changed column names for modified rows
 
-`RenderSyncScript` emits a preview SQL script with `INSERT`, `UPDATE`, and
-`DELETE` statements. The script is intended for review and guarded execution,
-not silent deployment.
+Set `DataCompareOptions.IncludeSyncScript = true` when a synchronization script
+is needed. The comparison captures every `INSERT`, `UPDATE`, and `DELETE` while
+`MaxPreviewRows` limits only `Rows` and `Summary.PreviewRowCount`. Full difference
+totals are always reported, even with a zero-row preview.
+
+`RenderSyncScript` returns the complete captured script for review and guarded
+execution. It also accepts fully populated reports produced without capture,
+but rejects truncated or unresolved reports rather than emitting partial SQL.
+Captured SQL is internal, in-process state and is not included in JSON reports.
+A deserialized truncated report must be compared again with `IncludeSyncScript`
+enabled before generating SQL.
 
 ### Drift Reports
 
@@ -150,6 +158,7 @@ DataDiffReport report = await service.CompareAsync(
         TableName = "customers",
         KeyColumns = ["id"],
         MaxPreviewRows = 100,
+        IncludeSyncScript = true,
     },
     ct);
 
@@ -212,6 +221,8 @@ This project is intentionally UI- and transport-neutral.
 - Schema compare is proportional to the number of schema objects.
 - Data compare loads source and target table rows into keyed dictionaries, so
   memory use is proportional to compared table size.
+- Script capture additionally retains the complete SQL text; it does not retain
+  an unlimited row preview or provide bounded-memory comparison.
 - Drift reports pay schema compare cost plus the cost of each requested data
   table comparison.
 - Table archives are read from disk through the existing import/export archive
@@ -222,8 +233,9 @@ This project is intentionally UI- and transport-neutral.
 - No automatic deployment orchestration lives in this project.
 - No append or merge target abstraction is exposed for table archives.
 - Data compare is table-at-a-time.
-- Data sync script generation is preview-oriented and does not rewrite complex
-  schema dependencies.
+- Data sync scripts cover all detected differences in the compared table and
+  require review before execution. They do not rewrite complex schema dependencies
+  or add transaction/concurrency guarantees.
 - Procedure script-out is metadata comments until executable procedure DDL is
   available.
 

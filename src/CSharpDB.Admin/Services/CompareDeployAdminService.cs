@@ -116,12 +116,22 @@ public sealed class CompareDeployAdminService(ICSharpDbClient client)
             maxPreviewRows,
             ct);
 
-    public async Task<CompareDeployRunResult<DataDiffReport>> CompareDataAsync(
+    public Task<CompareDeployRunResult<DataDiffReport>> CompareDataAsync(
         CompareDeployEndpointSpec source,
         CompareDeployEndpointSpec target,
         string tableName,
         string keyColumns,
         int maxPreviewRows = 100,
+        CancellationToken ct = default)
+        => CompareDataAsync(source, target, tableName, keyColumns, maxPreviewRows, includeSyncScript: false, ct);
+
+    public async Task<CompareDeployRunResult<DataDiffReport>> CompareDataAsync(
+        CompareDeployEndpointSpec source,
+        CompareDeployEndpointSpec target,
+        string tableName,
+        string keyColumns,
+        int maxPreviewRows,
+        bool includeSyncScript,
         CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(tableName))
@@ -135,6 +145,7 @@ public sealed class CompareDeployAdminService(ICSharpDbClient client)
             TableName = normalizedTableName,
             KeyColumns = ParseKeyColumns(keyColumns),
             MaxPreviewRows = maxPreviewRows,
+            IncludeSyncScript = includeSyncScript,
         };
 
         var stopwatch = Stopwatch.StartNew();
@@ -161,12 +172,22 @@ public sealed class CompareDeployAdminService(ICSharpDbClient client)
             maxPreviewRows,
             ct);
 
-    public async Task<CompareDeployRunResult<DriftReport>> CreateDriftReportAsync(
+    public Task<CompareDeployRunResult<DriftReport>> CreateDriftReportAsync(
         CompareDeployEndpointSpec baseline,
         CompareDeployEndpointSpec current,
         string? tableName,
         string keyColumns,
         int maxPreviewRows = 100,
+        CancellationToken ct = default)
+        => CreateDriftReportAsync(baseline, current, tableName, keyColumns, maxPreviewRows, includeSyncScript: false, ct);
+
+    public async Task<CompareDeployRunResult<DriftReport>> CreateDriftReportAsync(
+        CompareDeployEndpointSpec baseline,
+        CompareDeployEndpointSpec current,
+        string? tableName,
+        string keyColumns,
+        int maxPreviewRows,
+        bool includeSyncScript,
         CancellationToken ct = default)
     {
         string? tableOverride = string.IsNullOrWhiteSpace(tableName) ? null : tableName.Trim();
@@ -188,6 +209,7 @@ public sealed class CompareDeployAdminService(ICSharpDbClient client)
                 TableName = tableOverride,
                 KeyColumns = ParseKeyColumns(keyColumns),
                 MaxPreviewRows = maxPreviewRows,
+                IncludeSyncScript = includeSyncScript,
             });
         }
 
