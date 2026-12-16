@@ -12,6 +12,12 @@ Compare / Deploy workspace. It keeps compare and script behavior in one place
 so command-line, embedded, and Admin workflows produce the same reports and SQL
 previews.
 
+`Projects/DatabaseProject.cs` loads versioned SQL projects. `ProjectCatalog`
+verifies replay against the SQL catalog, and `DatabaseDeployment` owns planning,
+transactional application, run history and report serialization for CLI and Studio.
+`ProjectGit` resolves committed revisions and performs desktop checkout operations.
+The operator walkthrough is in [Database Projects and Deployment](../../www/docs/database-projects.html).
+
 ## Overview
 
 The project compares database-like targets without introducing a new storage
@@ -38,25 +44,12 @@ Current report types:
 
 `DataProfileService.ProfileAsync(client, options, ct)` reads a table through
 `ICSharpDbClient` using a quoted SELECT with `LIMIT MaxRows + 1`. The extra row
-only determines `HasMoreRows`; every statistic describes `RowsExamined`.
-`DataProfileOptions` defaults to 10,000 rows, 1,000 distinct values per column,
-and ten common values. The supported limits are 100,000 rows, 256 columns,
-1,000 distinct values, and twenty common values.
-
-Column reports include null counts and percentages, distinct non-null values,
-repeated occurrences beyond the first, common-value counts, numeric min/max and
-approximate mean, text/blob lengths, empty strings, and whitespace-only strings.
-Text equality respects BINARY/NOCASE. Non-finite numbers are counted separately
-and excluded from numeric ranges and means. Integer/decimal extrema are formatted
-without conversion through floating point. Null percentages use all examined rows.
-
-When distinct tracking exceeds its limit or encounters a string longer than
-1,024 UTF-16 units or a blob over 512 bytes, `DistinctCount` and
-`RepeatedValueCount` are null and `TopValues` is empty. `DistinctLowerBound` and
-`FrequencyNotice` explain what is known. Value display labels are truncated;
-equality uses complete values within the tracking limits. These bounds limit
-frequency state; the client still materializes the limited query result.
-Cancellation or query failure returns no report. No data or schema writes occur.
+sets `HasMoreRows`. Statistics cover `RowsExamined`. Cancellation and query
+failure return no report. The service supports tables with up to 256 columns.
+`DataProfileOptions` accepts up to 100,000 rows, 1,000 distinct values per
+column, and 20 common values (default 10). See the
+[Data Profiler guide](https://csharpdb.com/docs/data-profiler.html) for
+interpreting results and frequency limits.
 
 ### Schema Compare
 

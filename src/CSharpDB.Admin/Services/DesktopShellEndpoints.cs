@@ -44,6 +44,15 @@ public static class DesktopShellEndpoints
         if (!configuration.GetValue<bool>(DesktopShellEnabledKey))
             return endpoints;
 
+        endpoints.MapPost("/_desktop/project-folder", (HttpContext context, OpenDatabaseRequest request, DesktopProjectFolders folders) =>
+        {
+            if (!IsLoopbackRequest(context)) return Results.NotFound();
+            string? token = configuration[DesktopShellTokenKey];
+            if (string.IsNullOrEmpty(token) || !RequestHasValidToken(context, token)) return Results.Unauthorized();
+            if (string.IsNullOrWhiteSpace(request.DatabasePath)) return Results.BadRequest();
+            return Results.Text(folders.Register(request.DatabasePath));
+        }).DisableAntiforgery();
+
         endpoints.MapPost("/_desktop/shutdown", (HttpContext context, IHostApplicationLifetime lifetime) =>
         {
             if (!IsLoopbackRequest(context)) return Results.NotFound();

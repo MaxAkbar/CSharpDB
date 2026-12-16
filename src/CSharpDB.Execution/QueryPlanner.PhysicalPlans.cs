@@ -42,7 +42,11 @@ public sealed partial class QueryPlanner
             if (targetResult.IsQuery)
             {
                 while (await targetResult.MoveNextAsync(ct))
+                {
+                    // In-memory operators may yield rows synchronously without polling the token.
+                    ct.ThrowIfCancellationRequested();
                     observedRows++;
+                }
             }
             else
             {

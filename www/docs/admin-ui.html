@@ -180,6 +180,19 @@ dotnet run</code></pre>
                         <div><strong>SQL Search &amp; Dependencies</strong><span>Search saved definitions, explore Uses and Used by relationships, and assess the impact of changing a column. See <a href="sql-search-and-dependencies.html">SQL Search &amp; Dependencies</a>.</span></div>
                     </li>
                     <li>
+                        <i class="bi bi-bar-chart" aria-hidden="true"></i>
+                        <div><strong><a href="database-projects.html">Database Projects</a></strong><span>Review a Git revision against an environment, adopt a baseline, deploy SQL migrations and inspect the run history.</span></div>
+                        <div><strong><a href="data-profiler.html">Data Profiler</a></strong><span>Inspect a table's nulls, repeated values, and numeric ranges, then export its profile as JSON.</span></div>
+                    </li>
+                    <li>
+                        <i class="bi bi-speedometer2" aria-hidden="true"></i>
+                        <div><strong><a href="#performance-workbench">Performance Workbench</a></strong><span>Explore query plans, check estimates against actual rows and compare saved measurements.</span></div>
+                    </li>
+                    <li>
+                        <i class="bi bi-calendar-check" aria-hidden="true"></i>
+                        <div><strong><a href="jobs-and-scheduling.html">Jobs &amp; Scheduling</a></strong><span>Run saved SQL, stored pipelines, and backups on a schedule and review each run's outcome.</span></div>
+                    </li>
+                    <li>
                         <i class="bi bi-dice-5" aria-hidden="true"></i>
                         <div><strong>Test Data Generator</strong><span>Select tables and row counts, configure realistic fields and distributions, preview related data, and append in one transaction through a direct connection. See <a href="test-data-generator.html">Test Data Generator</a>.</span></div>
                     </li>
@@ -244,9 +257,13 @@ dotnet run</code></pre>
                     </thead>
                     <tbody>
                         <tr><td><strong>Run</strong></td><td>Execute the query and display results in the grid below. Shows row count and elapsed time.</td></tr>
-                        <tr><td><strong>Analyze</strong></td><td>Show the query execution plan without running the query.</td></tr>
+                        <tr><td><strong>Estimate</strong></td><td>Explore planner decisions and statistics inputs as a tree. Choose <strong>Show diagnostics</strong> to see the underlying <code>EXPLAIN ESTIMATE FOR</code> rows.</td></tr>
+                        <tr><td><a href="#performance-workbench">Performance Workbench</a></td><td>Open the selected SQL or the entire editor in a separate tab on the same route.</td></tr>
+                        <tr><td><strong>Analyze</strong></td><td>Refresh the database statistics used by the query planner.</td></tr>
                         <tr><td><strong>Clear</strong></td><td>Clear the editor and results.</td></tr>
                         <tr><td><strong>Format</strong></td><td>Auto-format and indent the SQL in the editor.</td></tr>
+                        <tr><td><a href="#compare-results">Compare results</a></td><td>Capture two query results and inspect the differences.</td></tr>
+                        <tr><td><a href="#preview-rename">Preview rename</a></td><td>Inspect the impact of renaming a table or column and open a SQL draft.</td></tr>
                         <tr><td><strong>SQL / Designer</strong></td><td>Toggle between raw SQL mode and the visual query designer.</td></tr>
                     </tbody>
                 </table>
@@ -255,7 +272,52 @@ dotnet run</code></pre>
                 <p>Below the toolbar, the <strong>Stats</strong> section provides access to <strong>Table Stats</strong> and <strong>Column Stats</strong> buttons that show detailed statistics for the tables referenced in your query.</p>
 
                 <h3>Saved Queries</h3>
-                <p>Name your query in the <strong>Saved</strong> section and click <strong>Save</strong> to persist it. Use the dropdown to reload any previously saved query. Saved queries are stored in the <code>sys.saved_queries</code> system catalog.</p>
+                <p>Name your query in the <strong>Saved</strong> section and click <strong>Save</strong>. Saved queries belong to the current database and appear in <code>sys.saved_queries</code>. Select one from the dropdown to load it or choose <strong>Schedule saved query</strong> to <a href="jobs-and-scheduling.html#schedule-job">create a job</a>.</p>
+
+                <h3 id="query-history">Find a previous run</h3>
+                <p>Open <strong>History</strong> beside the editor. Search for part of the SQL and filter by <strong>Succeeded</strong>, <strong>Failed</strong>, or <strong>Canceled</strong>. Each entry shows the SQL, start time, duration, and row count when available. Select an entry to open the SQL in a new tab on the same route.</p>
+                <p>Recording starts enabled. Each explicit run gets its own entry, even when the SQL repeats. For a paged query, Studio records the outcome of the first page. Paging, sorting, and filtering add no entries. All query tabs on the same connection, database, and route share up to 1,000 entries from the last 90 days. Use <strong>Pause recording</strong>, <strong>Delete</strong>, or <strong>Clear history</strong> for that scope.</p>
+
+                <h3 id="sql-snippets">Reuse SQL across databases</h3>
+                <p>Select a fragment in the editor, then choose <strong>Snippets</strong> &rarr; <strong>New snippet</strong>. With no selection, Studio copies the whole editor. Enter a name, edit the SQL if needed, and choose <strong>Save snippet</strong>. Search your library by name or SQL. Each snippet has <strong>Insert</strong>, <strong>Edit</strong>, and <strong>Delete</strong> actions.</p>
+                <p>To insert a snippet, place the caret where it belongs or select the text to replace. Choose <strong>Insert</strong> to return to the editor with the SQL ready to edit. Use <kbd>Ctrl+Enter</kbd> when you want to run the query.</p>
+                <p>History and snippets persist in IndexedDB for the Studio site in the current browser profile. Desktop Studio stores them under <code>%LOCALAPPDATA%\CSharpDB\Studio\SqlWorkspace</code>, so relaunching on a different port preserves them. A history storage error displays a warning alongside the query outcome.</p>
+
+                <h3 id="preview-rename">Preview a table or column rename</h3>
+                <ol>
+                    <li>Place the caret on a table or column and choose <strong>Preview rename</strong>. Studio fills in an unambiguous target from the current route. You can also choose the table and select either <strong>Whole table</strong> or a column.</li>
+                    <li>Enter the new name and choose <strong>Inspect impact</strong>. Read the known blockers, confirmed references, indirect effects, and definitions marked for manual review. A dependent view, trigger, or validation rule can block a rename. An incomplete-analysis message identifies gaps in catalog coverage.</li>
+                    <li>Choose <strong>Open SQL draft</strong> to open one quoted <code>ALTER TABLE</code> statement in a new tab on the same route. Your original query stays in place. Resolve any blockers before choosing <strong>Run</strong> in the draft tab.</li>
+                </ol>
+
+                <h3 id="compare-results">Compare two captured results</h3>
+                <p>Use <strong>Run</strong> for paged browsing. Use <strong>Compare results</strong> when you want to compare two complete results. Each <strong>Run &amp; capture</strong> executes the selected SQL once, or the whole editor if nothing is selected. Supply one read query per capture. A single <code>SELECT</code>, a read-only <code>WITH</code> query, and a compound query such as <code>UNION ALL</code> are supported.</p>
+                <ol>
+                    <li>Try <code>SELECT 1 AS id, 'open' AS status;</code> in a query tab. Choose <strong>Compare results</strong>, select <strong>Baseline</strong>, and click <strong>Run &amp; capture</strong>.</li>
+                    <li>Change <code>'open'</code> to <code>'closed'</code> and capture into <strong>Candidate</strong>. Both slots are shared across query tabs in this Studio session. Capture on the same connection, database, and route.</li>
+                    <li>Under <strong>Match by key (optional)</strong>, check <code>id</code> and choose <strong>Compare</strong>. The <strong>Changed</strong> row shows <code>open</code> and <code>closed</code> in the status cell. Clear the key and compare again to see one removed row and one added row. Comparing reads the snapshots and executes no SQL.</li>
+                </ol>
+                <p>Columns match by case-insensitive name and may appear in a different order. Give duplicate column names distinct aliases and use the same set of names in both queries. With no key, row order is ignored and every duplicate counts. To track changes to the same record, select one or more columns whose combined values are unique and non-null in each capture. Studio compares typed values, including precise decimals and blob contents, and displays 50 differences per page.</p>
+                <p>Each slot holds up to 100,000 rows and 64 MiB of typed result data. If either limit is exceeded, narrow the query and capture again. A failed, canceled, or interrupted capture keeps the previous snapshot. Switching databases or ending the session clears both slots. Capture works with direct connections and capture-capable HTTP and gRPC servers. If an older server reports capture as unavailable, upgrade it to use this feature.</p>
+
+                <h2 id="performance-workbench">Performance Workbench</h2>
+                <p>Open <strong>Tools &rarr; Performance Workbench</strong> or choose <strong>Performance Workbench</strong> in the query editor. Select one read query, or put just that query in the Workbench. The original editor stays open.</p>
+                <h3>Read a plan</h3>
+                <p>Choose <strong>Show plan</strong> or press <kbd>Ctrl+Enter</kbd> to inspect the physical operators without running the query. Start at the root and follow the branches down to the scans or lookups. Select any operator to see its access path, estimated rows, relative cost, and available index, join and predicate details. Collapse a branch to focus on its siblings.</p>
+                <p><strong>Run &amp; measure</strong> executes the query once with <code>EXPLAIN ANALYZE</code>. It shows the actual rows beside each estimate. Select an operator to see the difference, its loop count and its elapsed time. A positive row difference means the planner underestimated the output. A dash means the value is unavailable. Cost is a relative work estimate. Each time bar represents a share of the root duration, including time in child operators, so adding the bars would count some work twice.</p>
+                <p>Use one <code>SELECT</code>, read-only <code>WITH</code>, or compound query. Some plans, including queries over views or subqueries, require execution. If preview is unavailable, Studio waits for you to choose whether to run the query. A truncation notice means the graph covers only part of the plan. See <a href="sql-reference.html#explain">EXPLAIN and EXPLAIN ANALYZE</a> for engine limits and supported statements. The query editor's separate <strong>Analyze</strong> command refreshes planner statistics.</p>
+                <h3>Compare a query before and after adding an index</h3>
+                <ol>
+                    <li>On a test database with an <code>orders</code> table, measure <code>SELECT amount FROM orders WHERE customer_id = 10</code>. Choose <strong>Save measurement</strong> and name it <strong>Before index</strong>.</li>
+                    <li>In a query tab on the same database and route, run <code>CREATE INDEX ix_orders_customer ON orders(customer_id)</code>. Return to the Workbench and measure the same query again.</li>
+                    <li>Open <strong>Compare</strong>. Select <strong>Before index</strong> and <strong>Latest run</strong>. Check whether a scan became a lookup, compare the row counts, and read the elapsed time change. Save the second run from <strong>Plan</strong> if you want to keep it.</li>
+                </ol>
+                <img src="../images/admin/performance-plan.png" alt="Workbench plan showing an estimate of five rows and two actual rows for a compact table scan" class="screenshot" loading="lazy">
+                <p class="screenshot-caption">The scan returned two rows, three fewer than the planner estimated.</p>
+                <img src="../images/admin/performance-comparison.png" alt="Comparison showing the scan replaced by a projection and an index lookup, with two rows in each run" class="screenshot" loading="lazy">
+                <p class="screenshot-caption">On this five-row table, the indexed run took 0.964 ms longer. A different access path does not guarantee a faster query.</p>
+                <p>Comparison uses the recorded plans without executing SQL. It pairs operators by position in the tree, so an inserted operator can shift several pairs. The time change is after minus before. A negative value means the second run took less time. Each measurement covers one execution. Repeat under similar cache and load conditions before drawing conclusions. If SQL or row counts differ, inspect both statements and use <a href="#compare-results">Compare results</a> to check the data.</p>
+                <p><strong>Saved</strong> lets you search by name or SQL, view a plan, choose a baseline, reopen SQL, or delete a measurement. Measurements include SQL text and literal values, so avoid saving secrets. They are personal to this browser profile and site or the Desktop Studio Windows user, scoped to the connection, database and route. Query history has its own recording and deletion controls. Switching the database or route clears the current unsaved plan.</p>
 
                 <!-- ───────── Data Browser ───────── -->
                 <h2 id="data-browser">Data Browser</h2>

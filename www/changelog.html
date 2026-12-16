@@ -81,8 +81,14 @@
                 </nav>
                 <article class="news-entry unreleased" id="unreleased" data-release-status="unreleased">
                     <div class="news-entry-header"><span class="news-badge news-badge-unreleased">Unreleased</span><span class="news-date">Development work · not in a published package</span></div>
-                    <h2>Next release</h2>
-                    <p>Updates for the next release will appear here.</p>
+                    <h2>Database deployments, query performance, and scheduled jobs</h2>
+                    <ul>
+                        <li>Use <a href="docs/database-projects.html">Database Projects</a> in Studio or the CLI to review SQL migrations in Git, check for schema drift, and track deployments by environment.</li>
+                        <li>Inspect graphical plans in <a href="docs/admin-ui.html#performance-workbench">Performance Workbench</a>. Compare estimated and actual rows, then compare saved timings before and after a change.</li>
+                        <li>Search query history, reuse snippets, preview renames, and compare captured results in the <a href="docs/admin-ui.html#query-editor">SQL Editor</a>.</li>
+                        <li>Inspect column values with <a href="docs/data-profiler.html">Data Profiler</a> and schedule saved queries, pipelines, and backups with <a href="docs/jobs-and-scheduling.html">Jobs &amp; Scheduling</a>.</li>
+                    </ul>
+                    <p class="release-note"><strong>Before applying a data sync script</strong>, review the full insert, update, and delete counts. The <a href="docs/database-devops.html#data-compare">Data Compare</a> preview limit only controls how many differences you see.</p>
                 </article>
                 <h2 id="published-releases">Published releases</h2>
                 <article class="news-entry" id="v5.0.0" data-release-status="published" data-release-version="5.0.0">

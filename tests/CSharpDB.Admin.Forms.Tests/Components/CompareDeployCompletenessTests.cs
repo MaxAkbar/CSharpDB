@@ -40,6 +40,7 @@ public sealed class CompareDeployCompletenessTests
             var service = new CompareDeployAdminService(target.Client);
             await using var services = new ServiceCollection()
                 .AddSingleton<IComponentActivator>(activator).AddSingleton(service)
+                .AddSingleton<TabManagerService>()
                 .AddSingleton<DatabaseChangeService>().AddSingleton<ToastService>().AddSingleton(modal)
                 .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
                 .AddSingleton<IJSRuntime, NoJs>().BuildServiceProvider();

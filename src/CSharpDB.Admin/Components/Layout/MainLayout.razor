@@ -118,6 +118,12 @@
                             case TabKind.DataProfiler:
                                 <DataProfilerTab @key="tab.Id" Tab="tab" />
                                 break;
+                            case TabKind.PerformanceWorkbench:
+                                <PerformanceWorkbenchTab @key="tab.Id" Tab="tab" />
+                                break;
+                            case TabKind.DatabaseProjects:
+                                <DatabaseProjectsTab @key="tab.Id" Tab="tab" />
+                                break;
                             case TabKind.Jobs:
                                 <JobsTab @key="tab.Id" Tab="tab" />
                                 break;

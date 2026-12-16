@@ -1,0 +1,86 @@
+@using static CSharpDB.Admin.Services.PerformancePlan
+
+<section class="comparison" aria-label="Measurement comparison">
+    @if (Before.Truncated || After.Truncated)
+    {
+        <p class="warning">One or both plans are truncated. Operator changes cover only the visible branches.</p>
+    }
+    @if (Before.Sql != After.Sql)
+    {
+        <p class="warning">The SQL changed between runs. Review both statements when interpreting the timing.</p>
+    }
+    @if (Before.Root.Actual != After.Root.Actual)
+    {
+        <p class="warning">These queries returned different row counts.</p>
+    }
+    <div class="summary">
+        <div><span>Query time</span>
+            <strong>@Duration(Before.Root.Microseconds) → @Duration(After.Root.Microseconds)</strong>
+            <span class="@TimeClass">@Difference(Before.Root.Microseconds, After.Root.Microseconds, true)
+                @Percent(Before.Root.Microseconds, After.Root.Microseconds)</span>
+        </div>
+        <div><span>Rows returned</span><strong>@Count(Before.Root.Actual) → @Count(After.Root.Actual)</strong>
+            <span>Change @Difference(Before.Root.Actual, After.Root.Actual)</span>
+        </div>
+        <div><span>Plan changes</span>
+            <strong>@_changes.Count(pair => pair.Change != "Matched") of @_changes.Length positions</strong>
+            <span>Operator, object, access path, index, join or predicate</span>
+        </div>
+    </div>
+    <details><summary>View SQL from both runs</summary>
+        <div class="queries"><div><strong>Before</strong><pre>@Before.Sql</pre></div><div><strong>After</strong><pre>@After.Sql</pre></div></div>
+    </details>
+    <p>Operators are paired by position in the tree. Inclusive times overlap. Only the query root gives the total time.</p>
+    <div class="scroll">
+        <table>
+            <thead><tr>
+                <th>Position</th><th>Before</th><th>After</th><th>Actual rows</th><th>Loops</th><th>Inclusive time</th><th>Time change</th>
+            </tr></thead>
+            <tbody>
+                @foreach (var pair in _changes)
+                {
+                    <tr>
+                        <td>@pair.Path <span class="@(pair.Change == "Matched" ? "" : "changed")">@pair.Change</span></td>
+                        @foreach (var op in new[] { pair.Before, pair.After })
+                        {
+                            <td>
+                                @if (op is null) { <span>—</span> }
+                                else
+                                {
+                                    <strong>@op.Label</strong><span>@op.ObjectName @op.Index</span>
+                                    <span>@op.Access @op.Join</span>
+                                    @if (op.Predicate != null) { <code>@op.Predicate</code> }
+                                    <span>Est. @Count(op.Estimate)</span>
+                                }
+                            </td>
+                        }
+                        <td>@Count(pair.Before?.Actual) → @Count(pair.After?.Actual)</td>
+                        <td>@Count(pair.Before?.Loops) → @Count(pair.After?.Loops)</td>
+                        <td>@Duration(pair.Before?.Microseconds) → @Duration(pair.After?.Microseconds)</td>
+                        <td>@Difference(pair.Before?.Microseconds, pair.After?.Microseconds, true)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public PerformanceMeasurement Before { get; set; } = null!;
+    [Parameter, EditorRequired] public PerformanceMeasurement After { get; set; } = null!;
+    private OperatorComparison[] _changes = [];
+    private string TimeClass => (After.Root.Microseconds - Before.Root.Microseconds) switch
+    {
+        < 0 => "faster", > 0 => "slower", _ => ""
+    };
+
+    private PerformanceMeasurement? _previousBefore, _previousAfter;
+
+    protected override void OnParametersSet()
+    {
+        if (Before == _previousBefore && After == _previousAfter) return;
+        _changes = PerformancePlan.Compare(Before, After);
+        _previousBefore = Before;
+        _previousAfter = After;
+    }
+}

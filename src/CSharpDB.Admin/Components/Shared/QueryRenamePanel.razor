@@ -1,0 +1,124 @@
+@using CSharpDB.DevOps
+@using CSharpDB.CodeModules
+@using CSharpDB.Sql
+@inject DatabaseClientHolder Holder
+@inject TabManagerService Tabs
+@inject DatabaseChangeService Changes
+@implements IDisposable
+
+<section class="sql-tool-panel" aria-label="Rename preview">
+    <strong>Preview rename</strong>
+    @if (_analysis is null && _error is null) { <p>Reading definitions…</p> }
+    @if (_analysis is not null)
+    {
+        <div class="toolbar">
+            <select aria-label="Table to rename" @bind="_table" @bind:after="ChangeTable">
+                <option value="">Choose table</option>
+                @foreach (var t in Tables) { <option>@t.Name</option> }
+            </select>
+            <select aria-label="Column to rename" @bind="_column" @bind:after="Reset">
+                <option value="">Whole table</option>
+                @foreach (var c in Columns) { <option>@c</option> }
+            </select>
+            <input aria-label="New identifier" placeholder="New name" @bind="_name" @bind:event="oninput" @bind:after="Reset" />
+            <button class="toolbar-btn" disabled="@(string.IsNullOrWhiteSpace(_name) || _table.Length == 0)" @onclick="PreviewAsync">Inspect impact</button>
+        </div>
+    }
+    @if (_error is not null) { <p role="alert">@_error</p> }
+    @if (_preview is { } report)
+    {
+        <code>@report.Sql</code>
+        @if (!report.Complete) { <p>Incomplete dependency analysis. Review the diagnostics below.</p> }
+        @if (report.Findings.Count == 0) { <p>No dependencies found in the inspected catalog.</p> }
+        @foreach (var group in report.Findings.GroupBy(f => f.Category).OrderByDescending(g => g.Key == ColumnImpactCategory.EngineRestriction))
+        {
+            <details open><summary>@Category(group.Key) (@group.Count())</summary><ul>
+                @foreach (var finding in group)
+                {
+                    <li><strong>@Label(finding.ObjectId)</strong> @finding.Reason <small>@finding.Location</small></li>
+                }
+            </ul></details>
+        }
+        <button class="toolbar-btn" @onclick="OpenDraft">Open SQL draft</button>
+    }
+</section>
+
+@code {
+    [Parameter] public TabDescriptor? Tab { get; set; }
+    [Parameter] public SqlEditor? Editor { get; set; }
+    private readonly CancellationTokenSource _cancel = new();
+    private DefinitionAnalysis? _analysis;
+    private RenamePreview? _preview;
+    private string _table = "", _column = "", _name = "";
+    private string? _error;
+    private IEnumerable<DefinitionCatalogRecord> Tables => _analysis?.Catalog.Definitions.Where(x => x.Kind == "Table"
+        && !CSharpDB.Primitives.DbInternalTableRegistry.IsInternalTable(x.Name) && !x.Name.StartsWith("sys.",StringComparison.OrdinalIgnoreCase)) ?? [];
+    private IReadOnlyList<string> Columns => Tables.FirstOrDefault(x => x.Name == _table) is { } t
+        ? _analysis!.OutputColumns.GetValueOrDefault(t.Id, []) : [];
+    private Dictionary<string,string> _names = [];
+    private string Label(string id) => _names.GetValueOrDefault(id, id);
+    private static string Category(ColumnImpactCategory category) => category switch
+    {
+        ColumnImpactCategory.EngineRestriction => "Known blockers",
+        ColumnImpactCategory.ConfirmedUsage => "Confirmed references",
+        ColumnImpactCategory.IndirectEffects => "Indirect effects",
+        _ => "Manual review"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        Changes.Changed += Invalidate;
+        await LoadAsync(true);
+    }
+    private void Invalidate() => _ = InvokeAsync(() => { Reset(); StateHasChanged(); });
+    private async Task LoadAsync(bool prefill)
+    {
+        var ct = _cancel.Token;
+        try
+        {
+            await using var lease = Holder.CaptureClient(Tab?.RouteContext);
+            var snapshot = await Task.Run(() => DefinitionCatalogService.ReadAsync(lease.Client, ct:ct),ct);
+            var analysis = await Task.Run(() => new DefinitionDependencyService(new ModuleDefinitionAnalyzer()).Analyze(snapshot,ct), ct);
+            if (!lease.IsCurrent || ct.IsCancellationRequested) return;
+            _analysis = analysis;
+            _names = analysis.Catalog.Definitions.ToDictionary(d => d.Id, d => d.Name);
+            if (prefill && Editor is not null)
+            {
+                var selection = await Editor.ReadSelectionAsync();
+                Prefill(selection.Value ?? "", selection.SelectionStart);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex) { _analysis = null; _error = ex.Message; }
+    }
+    private void Prefill(string sql, int caret)
+    {
+        Token token;
+        try { token = new Tokenizer(sql).Tokenize().FirstOrDefault(t => t.Type == TokenType.Identifier && t.Position <= caret && caret <= t.Position + t.Length); }
+        catch (CSharpDB.Primitives.CSharpDbException) { return; }
+        if (token.Value is null) return;
+        var context = SqlCompletionContext.Read(sql, token.Position + token.Length);
+        if (context.Suppressed) return;
+        static bool Same(string? a,string? b) => string.Equals(a,b,StringComparison.OrdinalIgnoreCase);
+        if (context.SourcePosition) { _table = Tables.FirstOrDefault(t => Same(t.Name,token.Value))?.Name ?? ""; return; }
+        var candidates = (from source in context.Sources
+                          from table in Tables
+                          where Same(source.Name, table.Name) && (context.Qualifier is null || Same(source.Alias ?? source.Name,context.Qualifier))
+                          from column in _analysis!.OutputColumns.GetValueOrDefault(table.Id, [])
+                          where Same(column,token.Value)
+                          select (table.Name, column)).Distinct().ToArray();
+        if (candidates.Length == 1) (_table,_column) = candidates[0];
+    }
+    private void Reset() { _preview = null; _error = null; }
+    private void ChangeTable() { _column = ""; Reset(); }
+    private async Task PreviewAsync()
+    {
+        Reset();
+        await LoadAsync(false);
+        if (_analysis is null || _cancel.IsCancellationRequested) return;
+        try { _preview = RenamePreviewService.Preview(_analysis, _table, _column.Length == 0 ? null : _column, _name); }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+    private void OpenDraft() { if (_preview is not null) Tabs.OpenQueryTab(_preview.Sql, Tab); }
+    public void Dispose() { Changes.Changed -= Invalidate; _cancel.Cancel(); _cancel.Dispose(); }
+}

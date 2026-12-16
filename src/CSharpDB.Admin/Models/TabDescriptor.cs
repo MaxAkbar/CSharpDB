@@ -29,7 +29,9 @@ public enum TabKind
     DatabaseDocumenter,
     TestDataGenerator,
     DataProfiler,
-    Jobs
+    Jobs,
+    DatabaseProjects,
+    PerformanceWorkbench
 }
 
 public sealed class TabDescriptor

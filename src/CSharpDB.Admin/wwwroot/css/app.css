@@ -6616,7 +6616,7 @@ html:not(.desktop-shell-bridge) .native-path-picker > button {
 }
 
 .query-history-rail header button {
-    width: 24px;
+    padding-inline: 6px;
     height: 24px;
     border: 0;
     border-radius: var(--radius-sm);
@@ -7954,8 +7954,13 @@ html:not(.desktop-shell-bridge) .native-path-picker > button {
         grid-template-columns: minmax(0, 1fr);
     }
 
+    .query-workspace {
+        overflow-y: auto;
+        grid-template-rows: minmax(360px, 1fr) auto;
+    }
     .query-history-rail {
-        display: none;
+        max-height: 220px;
+        border-top: 1px solid var(--border-color);
     }
 }
 
@@ -8047,3 +8052,17 @@ html:not(.desktop-shell-bridge) .native-path-picker > button {
 .data-model-context-actions small, .data-model-context-actions p { flex-basis: 100%; }
 .data-model-tools { flex-shrink: 0; flex-wrap: wrap; }
 .schema-column-facets { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+
+.query-history-rail { overflow: auto; gap: 4px; padding: 6px; }
+.query-history-rail header { flex: none; }
+.query-history-rail [aria-pressed=true] { color: var(--text-primary); background: var(--bg-hover); }
+.query-history-rail article { min-width: 0; border-bottom: 1px solid var(--border-color); }
+.query-history-rail article > strong { display: block; overflow-wrap: anywhere; }
+.query-history-rail input, .query-history-rail textarea, .query-history-rail select, .sql-tool-panel input,
+.sql-tool-panel select { color: var(--text-primary); background: var(--bg-primary); border: 1px solid var(--border-color); padding: 4px; }
+.query-history-rail button, .sql-tool-panel button { color: var(--text-secondary); background: var(--bg-secondary); border: 1px solid var(--border-color); cursor: pointer; }
+.sql-tool-panel { padding: 8px 12px; overflow: auto; max-height: 36vh; flex-shrink: 0; border-bottom: 1px solid var(--border-color); }
+.sql-tool-panel .toolbar { flex-wrap: wrap; height: auto; min-height: 32px; gap: 6px; }
+.sql-tool-panel table { border-collapse: collapse; }
+.sql-tool-panel th, .sql-tool-panel td { padding: 3px 8px; text-align: left; border: 1px solid var(--border-color); }
+.sql-tool-panel del, .sql-tool-panel ins { display: block; }

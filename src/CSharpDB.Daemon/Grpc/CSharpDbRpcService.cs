@@ -381,6 +381,16 @@ public sealed partial class CSharpDbRpcService : CSharpDbRpc.CSharpDbRpcBase
     public override Task<ProcedureExecutionResultMessage> ExecuteProcedure(ExecuteProcedureRequest request, ServerCallContext context)
         => ExecuteAsync(context, ct => client.ExecuteProcedureAsync(request.Name, ReadRequiredObject(request.Args), ct), GrpcModelMapper.ToMessage);
 
+    public override Task CaptureQuery(SqlRequest request, IServerStreamWriter<CaptureChunk> stream, ServerCallContext context)
+        => ExecuteEmptyAsync(context, async ct =>
+        {
+            var capture = client as ICSharpDbQueryCaptureClient
+                ?? throw new RpcException(new Status(StatusCode.Unimplemented, QueryCapture.Unavailable));
+            var result = await capture.CaptureQueryAsync(request.Sql, ct);
+            foreach (byte[] chunk in QueryCapture.Encode(result, ct))
+                await stream.WriteAsync(new CaptureChunk { Data = ByteString.CopyFrom(chunk) }, ct);
+        });
+
     public override Task<SqlExecutionResultMessage> ExecuteSql(SqlRequest request, ServerCallContext context)
         => ExecuteSqlResultAsync(request, context, GrpcModelMapper.ToMessage);
 

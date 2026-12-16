@@ -87,6 +87,7 @@ public sealed class StorageTabTests
 
     private static ServiceProvider Services(ICSharpDbClient client, StorageActivator activator) => new ServiceCollection()
         .AddSingleton(client).AddSingleton<IComponentActivator>(activator)
+        .AddSingleton<TabManagerService>()
         .AddSingleton<ToastService>().AddSingleton<DatabaseChangeService>()
         .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
         .AddSingleton<IJSRuntime, NoJs>().BuildServiceProvider();

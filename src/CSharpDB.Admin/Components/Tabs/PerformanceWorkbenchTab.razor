@@ -1,0 +1,375 @@
+@using static CSharpDB.Admin.Services.PerformancePlan
+@inject DatabaseClientHolder Holder
+@inject TabManagerService Tabs
+@inject ISqlWorkspaceStore Store
+@inject ModalService Modal
+@inject ToastService Toast
+@implements IDisposable
+
+<section class="workbench" aria-label="Performance Workbench">
+    <header>
+        <h1>Performance Workbench</h1>
+        <AdminRouteSelector Tab="Tab" RouteChanged="ResetScopeAsync" />
+        <button class="toolbar-btn" disabled="@Busy" @onclick="() => RunAsync(false)" title="Inspect the physical plan without running the query">
+            <i class="bi bi-diagram-3"></i> Show plan
+        </button>
+        <button class="toolbar-btn primary" disabled="@Busy" @onclick="() => RunAsync(true)" title="Execute the selected read query once with EXPLAIN ANALYZE">
+            <i class="bi bi-play-fill"></i> Run &amp; measure
+        </button>
+        @if (_operation is not null)
+        {
+            <button class="toolbar-btn danger" disabled="@_operation.IsCancellationRequested" @onclick="Cancel">Cancel</button>
+        }
+    </header>
+    <div class="editor">
+        <SqlEditor @ref="_editor" Value="@Tab.SqlText" ValueChanged="Edit" Height="116px"
+                   EnableCompletions="false" OnExecute="() => RunAsync(false)"
+                   Placeholder="Enter a SELECT query or highlight one statement. Ctrl+Enter shows its plan." />
+    </div>
+    @if (_error is not null) { <p role="alert" class="notice">@_error</p> }
+    @if (_operation is not null)
+    {
+        <p role="status" class="notice">@(_operation.IsCancellationRequested ? "Canceling…" : _measuring ? "Running the query once…" : "Building the plan…")</p>
+    }
+    <div class="controls">
+        <nav aria-label="Workbench views">
+            <button class="@Active(View.Plan)" @onclick="() => _view = View.Plan">Plan</button>
+            <button class="@Active(View.Saved)" @onclick="() => _view = View.Saved">Saved (@_saved.Length)</button>
+            <button class="@Active(View.Compare)" @onclick="() => _view = View.Compare">Compare</button>
+        </nav>
+        @if (_view == View.Plan && _display is { } current)
+        {
+            <span class="description">@(current.Name.Length > 0 ? current.Name : _displayMeasured ? "Measured" : "Estimated") · @current.Started.ToLocalTime().ToString("g")</span>
+            @if (_displayMeasured)
+            {
+                <strong>@Duration(current.Root.Microseconds)</strong>
+                <span>@RowsLabel(current.Root.Actual)</span>
+                @if (current.Name.Length == 0)
+                {
+                    <button class="toolbar-btn" @onclick="SaveAsync" disabled="@Busy"><i class="bi bi-bookmark"></i> Save measurement</button>
+                }
+            }
+            @if (_latest is not null && current != _latest)
+            {
+                <button class="toolbar-btn" @onclick="() => Display(_latest)">Latest measurement</button>
+            }
+        }
+    </div>
+    <div class="content">
+        @if (_view == View.Plan)
+        {
+            @if (_display is { } plan)
+            {
+                @if (plan.Sql != Tab.SqlText)
+                {
+                    <details class="sql-source"><summary>Plan SQL differs from the editor. Show captured SQL</summary><pre>@plan.Sql</pre></details>
+                }
+                <ExecutionPlanGraph Nodes="plan.Operators" Measured="_displayMeasured" />
+            }
+            else
+            {
+                <div class="empty">
+                    <i class="bi bi-diagram-3"></i>
+                    <h2>Inspect a query</h2>
+                    <p><strong>Show plan</strong> displays the operators the planner chose. <strong>Run &amp; measure</strong> executes the read query once and records actual rows, loops and elapsed time.</p>
+                </div>
+            }
+        }
+        else if (_view == View.Saved)
+        {
+            <div class="library">
+                <div class="tools">
+                    <input type="search" aria-label="Search measurements" placeholder="Search name or SQL…" @bind="_search" @bind:event="oninput" />
+                    <button class="toolbar-btn" @onclick="RefreshAsync">Refresh</button>
+                </div>
+                @if (_saved.Length == 0) { <p>Run a measurement and save it to revisit it on this database and route.</p> }
+                else if (!Matches.Any()) { <p>No measurements match your search.</p> }
+                @foreach (var saved in Matches)
+                {
+                    <article @key="saved.Id">
+                        <div class="saved-title">
+                            <strong>@saved.Name</strong><span>@saved.Started.ToLocalTime().ToString("g")</span>
+                            <span>@Duration(saved.Root.Microseconds)</span><span>@RowsLabel(saved.Root.Actual)</span>
+                        </div>
+                        <pre>@saved.Sql</pre>
+                        <div class="tools">
+                            <button class="toolbar-btn" @onclick="() => Display(saved)">View plan</button>
+                            <button class="toolbar-btn" @onclick="() => SetBefore(saved)">Use as before</button>
+                            <button class="toolbar-btn" @onclick="() => Tabs.OpenQueryTab(saved.Sql, Tab)">Open SQL</button>
+                            <button class="toolbar-btn danger" @onclick="() => DeleteAsync(saved)" disabled="@Busy">Delete</button>
+                        </div>
+                    </article>
+                }
+            </div>
+        }
+        else
+        {
+            <div class="tools choices">
+                <label>Before
+                    <select aria-label="Before measurement" @bind="_before">
+                        <option value="">Choose measurement</option>
+                        @foreach (var m in Choices) { <option value="@m.Id">@ChoiceLabel(m)</option> }
+                    </select>
+                </label>
+                <button class="toolbar-btn" @onclick="Swap" title="Swap before and after" aria-label="Swap before and after"><i class="bi bi-arrow-left-right"></i></button>
+                <label>After
+                    <select aria-label="After measurement" @bind="_after">
+                        <option value="">Choose measurement</option>
+                        @foreach (var m in Choices) { <option value="@m.Id">@ChoiceLabel(m)</option> }
+                    </select>
+                </label>
+            </div>
+            @if (Before is { } left && After is { } right && left.Id != right.Id)
+            {
+                <PerformanceComparison Before="left" After="right" />
+            }
+            else { <p class="notice">Choose two different measurements. You can compare a saved measurement with the latest run.</p> }
+        }
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public TabDescriptor Tab { get; set; } = null!;
+    private enum View { Plan, Saved, Compare }
+    private View _view;
+    private string Active(View view) => _view == view ? "selected" : "";
+    private SqlEditor? _editor;
+    private CancellationTokenSource? _operation;
+    private bool _disposed, _measuring, _saving, _displayMeasured, _resolving;
+    private int _generation, _readVersion;
+    private object? _databaseIdentity;
+    private string? _scope, _storageKey, _error;
+    private string _search = "", _before = "", _after = "";
+    private PerformanceMeasurement[] _saved = [];
+    private PerformanceMeasurement? _display, _latest;
+    private bool Busy => _operation is not null || _saving || _resolving;
+    private IEnumerable<PerformanceMeasurement> Matches => _saved.Where(m =>
+        m.Name.Contains(_search, StringComparison.OrdinalIgnoreCase) || m.Sql.Contains(_search, StringComparison.OrdinalIgnoreCase));
+    private IEnumerable<PerformanceMeasurement> Choices => _latest is { } last && _saved.All(m => m.Id != last.Id)
+        ? _saved.Prepend(last) : _saved;
+    private PerformanceMeasurement? Before => Choices.FirstOrDefault(m => m.Id.ToString() == _before);
+    private PerformanceMeasurement? After => Choices.FirstOrDefault(m => m.Id.ToString() == _after);
+    private static string RowsLabel(long? rows) => rows == 1 ? "1 row" : $"{Count(rows)} rows";
+    private static string ChoiceLabel(PerformanceMeasurement m) =>
+        $"{(m.Name.Length > 0 ? m.Name : "Latest run")} · {m.Started.ToLocalTime():G} · {Duration(m.Root.Microseconds)}";
+
+    protected override void OnInitialized()
+    {
+        Holder.DatabaseChanged += DatabaseChanged;
+        Store.Changed += StoreChanged;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await ResetScopeAsync();
+        if (!_disposed) StateHasChanged();
+    }
+
+    private void DatabaseChanged() => _ = InvokeAsync(async () =>
+    {
+        var loading = ResetScopeAsync();
+        if (!_disposed) StateHasChanged();
+        await loading;
+        if (!_disposed) StateHasChanged();
+    });
+    private void StoreChanged(string key)
+    {
+        if (key != _storageKey) return;
+        _ = InvokeAsync(async () =>
+        {
+            await RefreshAsync();
+            if (!_disposed) StateHasChanged();
+        });
+    }
+
+    private async Task ResetScopeAsync()
+    {
+        if (_disposed) return;
+        int generation = ++_generation;
+        Cancel();
+        _operation = null;
+        _resolving = true;
+        _databaseIdentity = null;
+        _display = _latest = null;
+        _scope = _storageKey = _error = null;
+        _saved = [];
+        _before = _after = _search = "";
+        _view = View.Plan;
+        try
+        {
+            await using var lease = Holder.CaptureClient(Tab.RouteContext);
+            string source = Holder.WorkspaceConnectionSource;
+            string? database = null;
+            if (Uri.TryCreate(source, UriKind.Absolute, out var uri) && !uri.IsFile)
+                database = (await lease.Client.GetInfoAsync()).DataSource;
+            if (!lease.IsCurrent || generation != _generation) return;
+            _databaseIdentity = lease.DatabaseIdentity;
+            _scope = SqlWorkspaceStore.Scope(source, Tab.RouteKeyspace, Tab.RouteKey, database);
+            // Keep large operator trees out of reads of editor history and snippets.
+            _storageKey = SqlWorkspaceStore.Scope(_scope, "performance", "v1");
+            await RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            if (generation == _generation) _error = "Cannot identify the current database. " + ex.Message;
+        }
+        finally
+        {
+            if (generation == _generation) _resolving = false;
+        }
+    }
+
+    private async Task RefreshAsync()
+    {
+        if (_storageKey is not { } key || _disposed) return;
+        int read = ++_readVersion;
+        try
+        {
+            var page = await Store.ChangeAsync(key, "read");
+            if (_disposed || key != _storageKey || read != _readVersion) return;
+            var measurements = page.Measurements.Where(m => m.Scope == _scope).OrderByDescending(m => m.Started).ToArray();
+            foreach (var m in measurements) PerformancePlan.Branches(m.Operators);
+            _saved = measurements;
+            if (_latest is { Name.Length: > 0 } last && _saved.All(m => m.Id != last.Id)) _latest = null;
+            if (_display is { Name.Length: > 0 } shown && _saved.All(m => m.Id != shown.Id)) _display = _latest;
+            if (Before is null && After is null && _saved.Length >= 2)
+            {
+                _before = _saved[1].Id.ToString();
+                _after = _saved[0].Id.ToString();
+            }
+            else
+            {
+                if (Before is null) _before = _saved.FirstOrDefault(m => m.Id.ToString() != _after)?.Id.ToString() ?? "";
+                if (After is null) _after = Choices.FirstOrDefault(m => m.Id.ToString() != _before)?.Id.ToString() ?? "";
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!_disposed && key == _storageKey) Toast.Warning("Could not read saved measurements. " + ex.Message);
+        }
+    }
+
+    private void Edit(string sql) => Tab.SqlText = sql;
+    private void Cancel() => _operation?.Cancel();
+    private void Display(PerformanceMeasurement measurement)
+    {
+        _display = measurement;
+        _displayMeasured = true;
+        _view = View.Plan;
+    }
+
+    private async Task RunAsync(bool measure)
+    {
+        if (Busy || _editor is null) return;
+        if (_scope is null) await ResetScopeAsync();
+        if (_scope is not { } scope || Busy || _disposed) return;
+        int generation = _generation;
+        using var cancel = new CancellationTokenSource();
+        _operation = cancel;
+        _measuring = measure;
+        _error = null;
+        SqlRunEntry? history = null;
+        string? error = null;
+        int? rows = null;
+        try
+        {
+            await using var lease = Holder.CaptureClient(Tab.RouteContext);
+            if (!ReferenceEquals(_databaseIdentity, lease.DatabaseIdentity)) return;
+            var input = await _editor.ReadSelectionAsync();
+            string text = input.Value ?? "";
+            string sql = input.SelectionEnd > input.SelectionStart ? text[input.SelectionStart..input.SelectionEnd] : text;
+            var plan = new PerformancePlan(sql, measure);
+            cancel.Token.ThrowIfCancellationRequested();
+            if (!lease.IsCurrent || generation != _generation) return;
+            history = new(Guid.NewGuid(), plan.Command, DateTimeOffset.UtcNow);
+            var nodes = await plan.ExecuteAsync(lease.Client, cancel.Token);
+            if (generation != _generation || !lease.IsCurrent) throw new OperationCanceledException();
+            rows = nodes.Length;
+            var measurement = new PerformanceMeasurement(Guid.NewGuid(), "", history.Started, sql, scope, nodes);
+            _display = measurement;
+            _displayMeasured = measure;
+            _view = View.Plan;
+            if (measure)
+            {
+                _latest = measurement;
+                _after = measurement.Id.ToString();
+                if (Before == null) _before = _saved.FirstOrDefault()?.Id.ToString() ?? "";
+            }
+        }
+        catch (OperationCanceledException) { error = "Query canceled."; }
+        catch (Exception ex) { error = ex.Message; }
+        finally
+        {
+            if (generation == _generation)
+            {
+                _operation = null;
+                if (error is not null) _error = error + (_display == null ? "" : " The previous plan is still displayed.");
+            }
+            if (history != null)
+            {
+                var record = history with { Outcome = error == null ? "Succeeded" : error == "Query canceled." ? "Canceled" : "Failed",
+                    Milliseconds = (DateTimeOffset.UtcNow - history.Started).TotalMilliseconds, Rows = rows };
+                try { await Store.ChangeAsync(scope, "record", record); }
+                catch (Exception ex) { if (!_disposed) Toast.Warning("Query history could not be saved. " + ex.Message); }
+            }
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (Busy || !_displayMeasured || _display is not { } current || _storageKey is not { } key) return;
+        _saving = true;
+        try
+        {
+            string? name = await Modal.PromptAsync("Save measurement", "Save the SQL and operator metrics in your personal workspace.", "Save", "Measurement name");
+            if (name == null || _disposed || key != _storageKey) return;
+            if (string.IsNullOrWhiteSpace(name)) { Toast.Warning("Enter a measurement name."); return; }
+            var saved = current with { Name = name.Trim() };
+            await Store.ChangeAsync(key, "saveMeasurement", saved);
+            if (key != _storageKey || _disposed) return;
+            if (_display == current) _display = saved;
+            if (_latest == current) _latest = saved;
+            if (_before.Length == 0) { _before = saved.Id.ToString(); _after = ""; }
+            Toast.Success("Measurement saved.");
+        }
+        catch (Exception ex) { Toast.Warning("Could not save measurement. " + ex.Message); }
+        finally { _saving = false; }
+    }
+
+    private async Task DeleteAsync(PerformanceMeasurement saved)
+    {
+        if (Busy || _storageKey is not { } key) return;
+        _saving = true;
+        try
+        {
+            if (!await Modal.ConfirmAsync("Delete measurement", $"Delete “{saved.Name}”?", "Delete", true)
+                || _disposed || key != _storageKey) return;
+            await Store.ChangeAsync(key, "deleteMeasurement", saved.Id);
+            if (key != _storageKey || _disposed) return;
+            if (_latest?.Id == saved.Id) _latest = null;
+            if (_display?.Id == saved.Id) _display = _latest;
+        }
+        catch (Exception ex) { Toast.Warning("Could not delete measurement. " + ex.Message); }
+        finally { _saving = false; }
+    }
+
+    private void SetBefore(PerformanceMeasurement measurement)
+    {
+        _before = measurement.Id.ToString();
+        if (After is null || _after == _before)
+            _after = Choices.FirstOrDefault(m => m.Id != measurement.Id)?.Id.ToString() ?? "";
+        _view = View.Compare;
+    }
+
+    private void Swap() => (_before, _after) = (_after, _before);
+
+    public void Dispose()
+    {
+        _disposed = true;
+        ++_generation;
+        Cancel();
+        Holder.DatabaseChanged -= DatabaseChanged;
+        Store.Changed -= StoreChanged;
+    }
+}

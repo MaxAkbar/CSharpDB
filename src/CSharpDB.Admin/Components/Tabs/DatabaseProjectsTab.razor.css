@@ -1,0 +1,4 @@
+.project-workspace { padding: 1rem; overflow: auto; height: 100%; }
+.project-workspace fieldset { margin: .75rem 0; padding: .75rem; border: 1px solid var(--border-color); }
+.project-workspace label, .project-workspace button { margin: .25rem; }
+.project-workspace textarea, .project-workspace pre { display: block; width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }

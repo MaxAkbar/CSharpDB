@@ -1,0 +1,146 @@
+@using static CSharpDB.Admin.Services.PerformancePlan
+
+<section class="execution-plan" aria-label="Execution plan">
+    @if (Nodes.Any(n => n.Kind == "truncation" || n.Diagnostic == "plan_truncated"))
+    {
+        <p class="notice" role="status">The engine truncated this plan. Some operators or details may be missing.</p>
+    }
+    @foreach (var diagnostic in Nodes.Where(n => n.IsDiagnostic && n.Diagnostic != "plan_truncated"))
+    {
+        <p class="notice">@diagnostic.Diagnostic @diagnostic.Detail</p>
+    }
+    <div class="plan-panes">
+        <div class="tree">
+            <div class="legend">
+                <strong>@_branches.Count @(_branches.Count == 1 ? "operator" : "operators")</strong>
+                @if (Measured) { <span>Bars show inclusive time relative to the query</span> }
+                @if (_collapsed.Count > 0)
+                {
+                    <button class="link" @onclick="() => _collapsed.Clear()">Expand all</button>
+                }
+            </div>
+            <div class="branches">
+                @foreach (var branch in Visible())
+                {
+                    var node = branch.Node;
+                    <div class="branch" @key="node.Id" style="--depth:@branch.Depth">
+                        @foreach (var guide in branch.Guides)
+                        {
+                            <span class="guide" style="--level:@guide" aria-hidden="true"></span>
+                        }
+                        @if (branch.Depth > 0) { <span class="elbow" aria-hidden="true"></span> }
+                        @if (branch.HasChildren)
+                        {
+                            bool collapsed = _collapsed.Contains(node.Id);
+                            <button class="fold" aria-label="@((collapsed ? "Expand " : "Collapse ") + node.Label)"
+                                    aria-expanded="@(collapsed ? "false" : "true")" @onclick="() => Toggle(branch)">@(collapsed ? "+" : "−")</button>
+                        }
+                        else { <span class="leaf" aria-hidden="true"></span> }
+                        <button class="operator" aria-pressed="@(node.Id == _selected.Id ? "true" : "false")" @onclick="() => _selected = node">
+                            <span class="identity">
+                                <i class="bi @Icon(node)" aria-hidden="true"></i>
+                                <strong>@node.Label</strong>
+                                @if (node.ObjectName is { } name) { <code>@name</code> }
+                                @if (node.Index is { } index) { <code>@index</code> }
+                                @if (node.Decision is { } decision) { <span>@decision</span> }
+                            </span>
+                            <span class="metrics">
+                                <span>Est. @Count(node.Estimate)</span>
+                                @if (Measured)
+                                {
+                                    <span>Actual @Count(node.Actual)</span>
+                                    @if (node.Estimate.HasValue && node.Actual.HasValue && node.Estimate != node.Actual)
+                                    {
+                                        <span class="variance" title="Actual rows minus estimated rows">Δ @Difference(node.Estimate, node.Actual)</span>
+                                    }
+                                    <span class="time">@Duration(node.Microseconds)</span>
+                                }
+                                else if (node.Cost is { } cost) { <span>Cost @cost.ToString("G5")</span> }
+                            </span>
+                            @if (Measured && node.Microseconds.HasValue && Nodes[0].Microseconds is > 0)
+                            {
+                                <span class="bar" style="width:@Share(node)%" aria-hidden="true"></span>
+                            }
+                        </button>
+                    </div>
+                }
+            </div>
+        </div>
+        <aside aria-label="Operator details">
+            <h3>@_selected.Label</h3>
+            <dl>
+                <dt>Estimated rows</dt><dd>@Count(_selected.Estimate)</dd>
+                @if (Measured)
+                {
+                    <dt>Actual rows</dt><dd>@Count(_selected.Actual)</dd>
+                    <dt>Actual − estimate</dt><dd>@Difference(_selected.Estimate, _selected.Actual)</dd>
+                    <dt>Loops</dt><dd>@Count(_selected.Loops)</dd>
+                    <dt>Inclusive time</dt><dd>@Duration(_selected.Microseconds)</dd>
+                }
+                <dt>Estimated cost</dt><dd>@(_selected.Cost?.ToString("G6") ?? "—")</dd>
+                <dt>Status</dt><dd>@_selected.Status</dd>
+                @foreach (var (key, value) in Details(_selected))
+                {
+                    @if (!string.IsNullOrEmpty(value)) { <dt>@key</dt><dd>@value</dd> }
+                }
+            </dl>
+            @if (_selected.Predicate is { } predicate) { <h4>Predicate</h4><code>@predicate</code> }
+            @if (_selected.Detail is { } detail) { <p>@detail</p> }
+            <p>Cost measures relative work. A dash means unavailable.</p>
+        </aside>
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public PlanOperator[] Nodes { get; set; } = [];
+    [Parameter] public bool Measured { get; set; }
+
+    private PlanOperator[]? _previous;
+    private List<PlanBranch> _branches = [];
+    private PlanOperator _selected = null!;
+    private readonly HashSet<int> _collapsed = [];
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(_previous, Nodes)) return;
+        _branches = PerformancePlan.Branches(Nodes);
+        _selected = Nodes[0];
+        _collapsed.Clear();
+        _previous = Nodes;
+    }
+
+    private IEnumerable<PlanBranch> Visible()
+    {
+        int skipBelow = int.MaxValue;
+        foreach (var branch in _branches)
+        {
+            if (branch.Depth > skipBelow) continue;
+            yield return branch;
+            skipBelow = _collapsed.Contains(branch.Node.Id) ? branch.Depth : int.MaxValue;
+        }
+    }
+
+    private void Toggle(PlanBranch branch)
+    {
+        if (!_collapsed.Remove(branch.Node.Id)) _collapsed.Add(branch.Node.Id);
+        _selected = branch.Node;
+    }
+
+    private string Share(PlanOperator node) =>
+        Math.Min(100m, node.Microseconds!.Value * 100m / Nodes[0].Microseconds!.Value)
+            .ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static (string, string?)[] Details(PlanOperator n) =>
+        [("Object", n.ObjectName), ("Index", n.Index), ("Access", n.Access), ("Join", n.Join), ("Decision", n.Decision),
+         ("Statistics", n.StatsSource), ("Diagnostic", n.Diagnostic)];
+
+    private static string Icon(PlanOperator node) => node.Kind switch
+    {
+        "query" or "statement" => "bi-diagram-3",
+        "filter" or "filter_projection" => "bi-funnel",
+        "sort" or "top_n_sort" => "bi-sort-down",
+        _ when node.Kind.Contains("join") => "bi-intersect",
+        _ when node.Index is not null => "bi-lightning-charge",
+        _ => "bi-table"
+    };
+}

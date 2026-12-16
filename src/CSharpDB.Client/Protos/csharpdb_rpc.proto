@@ -162,6 +162,7 @@ service CSharpDbRpc {
   rpc DeleteProcedure (NameRequest) returns (google.protobuf.Empty);
   rpc ExecuteProcedure (ExecuteProcedureRequest) returns (ProcedureExecutionResultMessage);
 
+  rpc CaptureQuery (SqlRequest) returns (stream CaptureChunk);
   rpc ExecuteSql (SqlRequest) returns (SqlExecutionResultMessage);
   rpc CommandSession (stream CommandSessionRequest) returns (stream CommandSessionResponse);
 
@@ -915,6 +916,8 @@ message CommandSessionResponse {
   uint64 result_schema_id = 8;
   bool result_schema_reference = 9;
 }
+
+message CaptureChunk { bytes data = 1; }
 
 message SqlRequest {
   string sql = 1;

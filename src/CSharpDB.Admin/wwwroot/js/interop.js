@@ -154,6 +154,7 @@ window.desktopShellInterop = (() => {
 
     return {
         isAvailable: syncBridgeAvailability,
+        projectFolder: () => selectPath('project-folder', {}),
         openDatabase: () => {
             if (!syncBridgeAvailability()) return false;
 
@@ -2235,7 +2236,8 @@ window.editorInterop = {
                 .closest('.sql-editor-area')
                 ?.querySelector('.sql-completion-popup');
 
-            if (!completionOpen) return;
+            // Ctrl+Enter belongs to Run even when completion suggestions are visible.
+            if (!completionOpen || (e.ctrlKey && e.key === 'Enter')) return;
 
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter' || e.key === 'Tab' || e.key === 'Escape') {
                 e.preventDefault();

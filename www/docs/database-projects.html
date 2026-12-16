@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Database Projects and Deployment — CSharpDB</title>
+    <meta name="description" content="Review SQL migrations in Git, verify an environment, adopt an existing schema, and inspect deployment history in Studio or CI.">
+    <link rel="canonical" href="https://csharpdb.com/docs/database-projects.html">
+    <link rel="stylesheet" href="../css/style.css">
+    <link rel="icon" href="../favicon.png">
+</head>
+<body>
+    <script>
+        window.currentPage = 'docs'; window.pagePathPrefix = '../';
+        window.pageConfig = { title: 'Database Projects and Deployment', canonicalPath: 'docs/database-projects.html', ogType: 'article' };
+    </script>
+    <div id="site-nav"></div>
+    <main class="page"><div class="container doc-container">
+        <aside class="doc-sidebar"><nav class="doc-toc" aria-label="On this page">
+            <h4>On This Page</h4><ul>
+                <li><a href="#project">Create a project</a></li>
+                <li><a href="#bind">Bind environments</a></li>
+                <li><a href="#deploy">Deploy and promote</a></li>
+                <li><a href="#adopt">Adopt an existing database</a></li>
+                <li><a href="#studio">Work in Studio</a></li>
+                <li><a href="#recover">Investigate and recover</a></li>
+            </ul>
+        </nav></aside>
+        <article class="doc-content">
+            <h1>Database Projects and Deployment</h1>
+            <p class="lead">Review ordered SQL scripts in Git and promote one commit through your environments. Each database keeps its own record of committed migrations. Studio and the CLI can inspect the same history.</p>
+            <h2 id="project">Create a project</h2>
+            <p>Inside a new Git checkout, initialize the project and create your first migration. The following commands use PowerShell.</p>
+            <pre><code>csharpdb project init . --environments dev,staging
+'CREATE TABLE orders (id INTEGER PRIMARY KEY, total INTEGER);' |
+    Set-Content migrations/001-create-orders.sql
+csharpdb project validate .
+git add csharpdb.project.json baseline migrations
+git commit -m "Create orders table"</code></pre>
+            <p>The manifest records the project ID and environment names. The two files in <code>baseline/</code> describe the starting schema. Each migration has a positive, increasing numeric ID and a descriptive filename. Both validation and planning replay the SQL in a scratch database. Keep scripts already deployed under their original filenames and contents. Add a new migration for corrections.</p>
+            <p>To draft SQL from a comparison, use <strong>Compare / Deploy → Draft project migration</strong>. Review warnings and replace commented operations with your intended SQL before validating. An archive can supply the comparison schema.</p>
+            <h2 id="bind">Bind environments</h2>
+            <p>Create a separate database for each environment. For an empty local file, open its path with <code>csharpdb</code> and enter <code>.exit</code>. Configure the bindings in your shell or CI secrets. For example, bind development to a file and staging to a daemon serving one database.</p>
+            <pre><code>$env:CSHARPDB_DEPLOY_DEV_ADDRESS = 'C:\data\orders-dev.db'
+$env:CSHARPDB_DEPLOY_STAGING_TRANSPORT = 'grpc'
+$env:CSHARPDB_DEPLOY_STAGING_ADDRESS = 'https://staging.example.com:5820'
+$env:CSHARPDB_DEPLOY_STAGING_API_KEY = $env:STAGING_DATABASE_KEY</code></pre>
+            <p>Choose <code>direct</code>, <code>http</code>, or <code>grpc</code>. Use a daemon version that exposes index kinds in its SQL catalog. For a database already open in another process, use the daemon that owns it. Keep addresses, keys and local checkout paths outside the project.</p>
+            <h2 id="deploy">Deploy and promote</h2>
+            <pre><code>csharpdb deploy plan . --environment dev --out dev-plan.json
+Get-Content dev-plan.json
+csharpdb deploy apply . --environment dev --plan dev-plan.json --out dev-report.json
+csharpdb deploy history . --environment dev</code></pre>
+            <p>Review the target, revision, applied and pending IDs, object changes, checks and blockers. A fresh target receives the baseline first. Apply rereads the checkout and target. A changed plan requires another review. For a plan marked destructive, inspect its SQL and pass <code>--ack-destructive</code> to acknowledge it.</p>
+            <p>Keep the same Git revision checked out. Generate a new plan against staging, inspect it, then apply and export an HTML report.</p>
+            <pre><code>csharpdb deploy plan . --environment staging --out staging-plan.json
+csharpdb deploy apply . --environment staging --plan staging-plan.json --out staging-report.html
+csharpdb deploy history . --environment staging</code></pre>
+            <p>For data prerequisites, commit one read query per <code>checks/*.sql</code> file. Zero rows passes. Checks run against the environment before pending migrations. For example, after <code>orders</code> exists, a check for an upcoming constraint could contain <code>SELECT id FROM orders WHERE total IS NULL LIMIT 1</code>. Review which tables already exist in every target on which the check will run. Reports include the filename, line and outcome. Result rows stay out of the report.</p>
+            <h2 id="adopt">Adopt an existing database</h2>
+            <ol>
+                <li>Initialize a project. Before adding migrations, bind the source and run <code>csharpdb project baseline . --environment dev</code>. Capture compares scratch replay with the live schema.</li>
+                <li>Review <code>baseline/schema.sql</code> and <code>baseline/schema.json</code>, validate, then commit the project. A mismatch or unsupported definition blocks adoption. Examples include stored procedures, external tables, validation rules and populated Studio feature catalogs.</li>
+                <li>Run <code>csharpdb deploy plan . --environment dev --adopt --out adopt.json</code>. Inspect the target and verified baseline. Run <code>csharpdb deploy adopt . --environment dev --plan adopt.json</code> to record it. Adoption preserves the existing rows and EF migration history.</li>
+                <li>Review and apply a regular plan for subsequent migrations. For an empty environment, a regular deployment builds the schema from the same baseline.</li>
+            </ol>
+            <h2 id="studio">Work in Studio</h2>
+            <p>Open <strong>Database Projects</strong> from Tools. In Desktop Studio, choose <strong>Open local folder</strong> to select a checkout, or choose an empty folder, enter the remote URL or local repository path and select <strong>Clone here</strong>. Create or switch branches, review the diff, stage project files, and commit. Push is a separate action. Git uses the desktop user's configured credential helper. A rejected push or divergent branch requires reconciliation in Git before continuing.</p>
+            <p>Browser Studio lists checkouts configured by the host administrator. For example, set <code>DatabaseProjects__Checkouts__Orders</code> to the absolute checkout path and <code>DatabaseProjects__Environments__dev__Address</code> to the development database file. Remote bindings use the sibling settings <code>Transport</code> and <code>ApiKey</code>. Configure these on the host that runs Studio. Scope Studio access to operators authorized to deploy to its configured environments.</p>
+            <p>Select the project and environment. Choose <strong>Plan deployment</strong> or <strong>Preview baseline adoption</strong>. Expand each pending migration to read the SQL. After review, choose <strong>Apply reviewed plan</strong> or <strong>Adopt baseline</strong>. Open <strong>History</strong>, select a run and export JSON or HTML.</p>
+            <h2 id="recover">Investigate and recover</h2>
+            <ul>
+                <li><strong>Drift.</strong> The comparison starts at the last committed migration. Inspect the named objects and use Compare / Deploy to review discrepancies. Restore the expected schema through reviewed corrective SQL, then generate a new plan.</li>
+                <li><strong>Partial completion.</strong> Each migration and its history entry commit together. Inspect the last recorded ID, correct the cause of the failed migration and plan again. If a migration has already reached another environment, preserve its contents there as well. To reverse a committed change, review a new forward migration.</li>
+                <li><strong>Lost connection.</strong> Reconnect and read history before retrying. A run may still hold the target for up to two minutes after its last transaction. An interrupted owner is reconciled when the next deployment acquires the database. A current target reports zero pending migrations.</li>
+                <li><strong>CI evidence.</strong> Save the report even for a nonzero command exit. Retrieve a recorded run later with <code>csharpdb deploy report . --environment dev --run RUN_ID --out report.html</code>. Use a <code>.json</code> extension for machine-readable output. A blocked attempt that never acquired the target has only its immediate report.</li>
+            </ul>
+        </article>
+    </div></main>
+    <div id="site-footer"></div><script src="../js/csharpdb.bundle.js" defer></script>
+</body>
+</html>

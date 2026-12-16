@@ -84,6 +84,9 @@ builder.Services.AddSingleton<JobsHostService>(sp =>
 builder.Services.AddSingleton<ICSharpDbJobsClient>(sp => sp.GetRequiredService<JobsHostService>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<JobsHostService>());
 builder.Services.AddScoped<TabManagerService>();
+builder.Services.AddSingleton<DesktopProjectFolders>();
+builder.Services.AddScoped<QueryCaptureSession>();
+builder.Services.AddScoped<ISqlWorkspaceStore, SqlWorkspaceStore>();
 builder.Services.AddSingleton(sp =>
 {
     var options = sp.GetRequiredService<IConfiguration>()

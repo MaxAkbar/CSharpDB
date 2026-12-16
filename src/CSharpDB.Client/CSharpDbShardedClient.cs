@@ -54,6 +54,8 @@ public sealed partial class CSharpDbShardedClient : ICSharpDbClient, ICSharpDbDe
         _requestRoutedClient = new RoutedClient(this, fixedRoute: null);
     }
 
+    public string? MasterCatalogPath => _effectiveOptions.Catalog.DataSource;
+
     public string DataSource => $"sharded://{_map.Keyspace}?version={_map.MapVersion}";
     CSharpDbObservabilityOptions? IClientObservabilitySettingsProvider.ObservabilityOptions
         => _effectiveOptions.DirectDatabaseOptions?.ObservabilityOptions;

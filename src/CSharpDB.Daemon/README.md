@@ -6,7 +6,7 @@ It exposes the `CSharpDB.Client` contract over gRPC and the existing REST/HTTP
 surface under `/api` from one long-running process. Both transports use the same
 warm daemon-hosted `ICSharpDbClient` instance.
 
-The daemon also hosts [Jobs & Scheduling](../CSharpDB.Jobs/README.md) for its
+The daemon also hosts [Jobs & Scheduling](https://csharpdb.com/docs/jobs-and-scheduling.html) for its
 single non-sharded database. Activate scheduling explicitly through Studio or
 `ICSharpDbJobsClient`; copied database catalogs do not activate a new host.
 

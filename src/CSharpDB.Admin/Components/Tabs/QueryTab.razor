@@ -10,6 +10,7 @@
 @inject ICSharpDbClient DbClient
 @inject DatabaseClientHolder DbHolder
 @inject TabManagerService TabManager
+@inject ISqlWorkspaceStore Workspace
 @inject IJSRuntime JS
 @inject DatabaseChangeService Changes
 @inject ToastService Toast
@@ -45,6 +46,8 @@
             <button class="toolbar-btn" @onclick="FormatSql">
                 <i class="bi bi-code-slash"></i> Format
             </button>
+            <button class="toolbar-btn" @onclick="() => _showCapture = !_showCapture">Compare results</button>
+            <button class="toolbar-btn" @onclick="() => _showRename = !_showRename">Preview rename</button>
             <div class="toolbar-separator"></div>
         }
         <div class="query-mode-toggle">
@@ -95,6 +98,10 @@
                     title="Open sys.column_stats in this tab">
                 <i class="bi bi-list-columns"></i> Column Stats
             </button>
+            <button class="toolbar-btn" @onclick="OpenWorkbenchAsync" disabled="@_loading"
+                    title="Inspect the selection or editor SQL in a new workspace">
+                <i class="bi bi-speedometer2"></i> Performance Workbench
+            </button>
         </div>
 
         <div class="query-saved-bar">
@@ -132,6 +139,15 @@
             </button>
         </div>
 
+        @if (_showCapture)
+        {
+            <QueryCapturePanel @key="(WorkspaceScope, 1)" Tab="Tab" Scope="@WorkspaceScope" SelectedSql="SelectedSqlAsync"
+                               Record="RecordCaptureAsync" />
+        }
+        @if (_showRename)
+        {
+            <QueryRenamePanel @key="(WorkspaceScope, 2)" Tab="Tab" Editor="_editor" />
+        }
         <div class="query-workspace">
             <div class="query-main-stack">
                 <div class="query-editor-panel">
@@ -180,7 +196,7 @@
                         {
                             @if (_activeQuerySql is not null && !_loading)
                             {
-                                <DataGrid QuerySql="@_activeQuerySql"
+                                <DataGrid @key="_queryReloadVersion" QuerySql="@_activeQuerySql"
                                           ClientOverride="@_routeClient"
                                           ReloadVersion="_queryReloadVersion"
                                           IsReadOnly="true"
@@ -289,42 +305,58 @@
                                 }
                                 else if (_planColumns is not null && _planRows is not null)
                                 {
-                                    <table class="data-grid query-results">
-                                        <thead>
-                                            <tr>
-                                                <th class="row-num-header">#</th>
-                                                @foreach (var col in _planColumns)
-                                                {
-                                                    <th>@col</th>
-                                                }
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            @for (int r = 0; r < _planRows.Count; r++)
-                                            {
+                                    @if (_estimateGraph is not null)
+                                    {
+                                        <div class="query-shortcuts-bar">
+                                            <button class="toolbar-btn" @onclick="() => _showPlanRows = !_showPlanRows">
+                                                @(_showPlanRows ? "Show graph" : "Show diagnostics")
+                                            </button>
+                                            <button class="toolbar-btn" @onclick="OpenWorkbenchAsync">Open Performance Workbench</button>
+                                        </div>
+                                    }
+                                    @if (_estimateGraph is not null && !_showPlanRows)
+                                    {
+                                        <ExecutionPlanGraph Nodes="_estimateGraph" />
+                                    }
+                                    else
+                                    {
+                                        <table class="data-grid query-results">
+                                            <thead>
                                                 <tr>
-                                                    <td class="row-num">@(r + 1)</td>
-                                                    @foreach (var val in _planRows[r])
+                                                    <th class="row-num-header">#</th>
+                                                    @foreach (var col in _planColumns)
                                                     {
-                                                        <td>
-                                                            @if (val is null)
-                                                            {
-                                                                <span class="null-val">NULL</span>
-                                                            }
-                                                            else if (val is byte[] bytes)
-                                                            {
-                                                                <span class="blob-val">[@bytes.Length bytes]</span>
-                                                            }
-                                                            else
-                                                            {
-                                                                @Convert.ToString(val, CultureInfo.InvariantCulture)
-                                                            }
-                                                        </td>
+                                                        <th>@col</th>
                                                     }
                                                 </tr>
-                                            }
-                                        </tbody>
-                                    </table>
+                                            </thead>
+                                            <tbody>
+                                                @for (int r = 0; r < _planRows.Count; r++)
+                                                {
+                                                    <tr>
+                                                        <td class="row-num">@(r + 1)</td>
+                                                        @foreach (var val in _planRows[r])
+                                                        {
+                                                            <td>
+                                                                @if (val is null)
+                                                                {
+                                                                    <span class="null-val">NULL</span>
+                                                                }
+                                                                else if (val is byte[] bytes)
+                                                                {
+                                                                    <span class="blob-val">[@bytes.Length bytes]</span>
+                                                                }
+                                                                else
+                                                                {
+                                                                    @Convert.ToString(val, CultureInfo.InvariantCulture)
+                                                                }
+                                                            </td>
+                                                        }
+                                                    </tr>
+                                                }
+                                            </tbody>
+                                        </table>
+                                    }
                                 }
                                 else
                                 {
@@ -339,29 +371,8 @@
                 </div>
             </div>
 
-            <aside class="query-history-rail">
-                <header>
-                    <span>History</span>
-                    <button title="Clear history" @onclick="ClearHistory" disabled="@(_queryHistory.Count == 0)">
-                        <i class="bi bi-trash"></i>
-                    </button>
-                </header>
-                @if (_queryHistory.Count == 0)
-                {
-                    <p class="query-history-empty">Run SQL to build local history.</p>
-                }
-                else
-                {
-                    @foreach (QueryHistoryItem item in _queryHistory)
-                    {
-                        <button class="query-history-item" @onclick="() => LoadSql(item.Sql)">
-                            <strong>@item.Title</strong>
-                            <span>@item.Summary</span>
-                            <small>@item.ElapsedText</small>
-                        </button>
-                    }
-                }
-            </aside>
+            <QueryWorkspaceRail @key="WorkspaceScope" Scope="@WorkspaceScope" Tab="Tab"
+                                SelectedSql="SelectedSqlAsync" InsertAsync="InsertSnippetAsync" />
         </div>
     }
     else
@@ -377,18 +388,19 @@
     private QueryMode _mode = QueryMode.Sql;
     private QueryResultView _resultView = QueryResultView.Results;
 
-    private void SetMode(QueryMode mode)
+    private async Task SetMode(QueryMode mode)
     {
+        if (mode != QueryMode.Sql) await CancelPendingPageAsync();
         _mode = mode;
         if (Tab is not null) Tab.State["QueryMode"] = mode.ToString();
     }
 
-    private void OnDesignerCopySql(string sql)
+    private async Task OnDesignerCopySql(string sql)
     {
         _sqlText = sql;
         ResetPlanState();
         if (Tab is not null) Tab.SqlText = sql;
-        SetMode(QueryMode.Sql);
+        await SetMode(QueryMode.Sql);
     }
 
     private Task OnSqlTextChanged(string sql)
@@ -438,22 +450,74 @@
     private QueryResultsStatus _queryResultsStatus = new();
     private string[]? _planColumns;
     private List<object?[]>? _planRows;
+    private PlanOperator[]? _estimateGraph;
+    private bool _showPlanRows;
     private string? _planError;
     private TimeSpan? _planElapsed;
     private int _editorHeightPx = DefaultEditorHeightPx;
     private bool _editorHeightInitialized;
     private ElementReference _queryTabRef;
     private DotNetObjectReference<QueryTab>? _dotNetRef;
-    private readonly List<QueryHistoryItem> _queryHistory = [];
+    private bool _showCapture, _showRename;
+    private Task RecordCaptureAsync(string scope, SqlRunEntry entry, string? error, int? count)
+        => RecordAsync((scope, entry), error, count);
+    private string? _workspaceDatabase;
+    private string WorkspaceScope => SqlWorkspaceStore.Scope(DbHolder.WorkspaceConnectionSource, Tab?.RouteKeyspace, Tab?.RouteKey, _workspaceDatabase);
+    private async Task ResolveWorkspaceDatabaseAsync()
+    {
+        _workspaceDatabase = null;
+        string source = DbHolder.WorkspaceConnectionSource;
+        if (!Uri.TryCreate(source, UriKind.Absolute, out var uri) || uri.IsFile) return;
+        try { _workspaceDatabase = (await ActiveClient.GetInfoAsync()).DataSource; }
+        catch (Exception ex) { Toast.Warning("Could not identify the database for query history: " + ex.Message); }
+    }
+    private (string Scope, SqlRunEntry Run)? _pendingPage;
+    private int? _affectedRows;
+
+    private async Task<string> SelectedSqlAsync()
+    {
+        if (_editor is null) return _sqlText;
+        var state = await _editor.ReadSelectionAsync();
+        return state.SelectionEnd > state.SelectionStart
+            ? state.Value![state.SelectionStart..state.SelectionEnd] : state.Value ?? _sqlText;
+    }
+    private Task InsertSnippetAsync(string sql) => _editor?.InsertAsync(sql) ?? Task.CompletedTask;
+    private async Task OpenWorkbenchAsync()
+    {
+        string sql = await SelectedSqlAsync();
+        if (!_disposed) TabManager.OpenPerformanceWorkbench(sql, Tab);
+    }
+    private (string Scope, SqlRunEntry Run) BeginHistory(string sql)
+        => (WorkspaceScope, new(Guid.NewGuid(), sql, DateTimeOffset.UtcNow));
+
+    private async Task RecordAsync((string Scope, SqlRunEntry Run) entry, string? error, int? rows)
+    {
+        string outcome = error is null ? "Succeeded" : error == "Query canceled." ? "Canceled" : "Failed";
+        var run = entry.Run with { Outcome = outcome, Rows = rows,
+            Milliseconds = (DateTimeOffset.UtcNow - entry.Run.Started).TotalMilliseconds };
+        try
+        {
+            await Workspace.ChangeAsync(entry.Scope, "record", run);
+        }
+        catch (Exception ex) { Toast.Warning("Query history could not be saved: " + ex.Message); }
+    }
+
+    private async Task CancelPendingPageAsync()
+    {
+        if (_pendingPage is not { } pending) return;
+        _pendingPage = null;
+        await RecordAsync(pending, "Query canceled.", null);
+    }
     private CancellationTokenSource? _queryCts;
     private CancellationTokenSource? _completionCts;
     private bool _disposed;
 
-    private sealed record QueryHistoryItem(string Title, string Summary, string ElapsedText, string Sql);
+
 
     protected override async Task OnInitializedAsync()
     {
         await EnsureRouteClientAsync();
+        await ResolveWorkspaceDatabaseAsync();
         Changes.Changed += OnDatabaseObjectsChanged;
         await RefreshSavedQueriesAsync();
         await RefreshCompletionCatalogAsync();
@@ -480,7 +544,9 @@
         if (_loading)
             CancelRunningQuery();
 
+        await CancelPendingPageAsync();
         await EnsureRouteClientAsync();
+        await ResolveWorkspaceDatabaseAsync();
         ResetResultState(resetActiveQuery: true);
         await RefreshSavedQueriesAsync();
         await RefreshCompletionCatalogAsync();
@@ -560,15 +626,18 @@
         var operationCts = StartQueryOperation();
         _loading = true;
         _resultView = QueryResultView.Results;
-        string? executedSql = null;
+        var history = BeginHistory(_sqlText);
+        bool paged = false;
+        _affectedRows = null;
+        await CancelPendingPageAsync();
         ResetResultState(resetActiveQuery: true);
         StateHasChanged();
         await Task.Yield();
 
         try
         {
-            string trimmedSql = _sqlText.Trim();
-            executedSql = trimmedSql;
+            string trimmedSql = history.Run.Sql.Trim();
+
             if (TryParseExecuteCommand(trimmedSql, out var procedureName, out var args, out var parseError))
             {
                 if (parseError is not null)
@@ -586,6 +655,8 @@
                 {
                     _activeQuerySql = normalizedQuerySql;
                     _queryReloadVersion++;
+                    _pendingPage = history;
+                    paged = true;
                     _queryResultsStatus = new QueryResultsStatus();
                     _elapsed = null;
                 }
@@ -611,14 +682,16 @@
             _loading = false;
             // Save SQL text back to tab state for preservation
             if (Tab is not null) Tab.SqlText = _sqlText;
-            if (executedSql is not null)
-                AddQueryHistory(executedSql);
+            if (!paged)
+                await RecordAsync(history, operationCts.IsCancellationRequested ? "Query canceled." : _error,
+                    _resultRows?.Count ?? _affectedRows);
             StateHasChanged();
         }
     }
 
-    private void ClearEditor()
+    private async Task ClearEditor()
     {
+        await CancelPendingPageAsync();
         _sqlText = string.Empty;
         ResetResultState(resetActiveQuery: true);
     }
@@ -631,7 +704,7 @@
 
     private async Task RunAnalyzeAsync()
     {
-        LoadSql(AnalyzeSql);
+        await LoadSql(AnalyzeSql);
         await RunQuery();
     }
 
@@ -647,14 +720,17 @@
         var operationCts = StartQueryOperation();
         _loading = true;
         _resultView = QueryResultView.Plan;
+        var history = BeginHistory(_sqlText);
+        await CancelPendingPageAsync();
         ResetPlanState();
         StateHasChanged();
         await Task.Yield();
 
         try
         {
-            string explainSql = BuildExplainEstimateSql(_sqlText);
+            string explainSql = BuildExplainEstimateSql(history.Run.Sql);
 
+            history.Run = history.Run with { Sql = explainSql };
             var result = await ExecuteSqlAsync(explainSql, operationCts.Token);
             _planElapsed = result.Elapsed;
 
@@ -666,6 +742,8 @@
             {
                 _planColumns = result.ColumnNames;
                 _planRows = result.Rows;
+                try { _estimateGraph = PerformancePlan.Parse(result, legacy: true); }
+                catch (InvalidDataException) { _showPlanRows = true; }
             }
             else
             {
@@ -685,13 +763,14 @@
             FinishQueryOperation(operationCts);
             _loading = false;
             if (Tab is not null) Tab.SqlText = _sqlText;
+            await RecordAsync(history, operationCts.IsCancellationRequested ? "Query canceled." : _planError, _planRows?.Count);
             StateHasChanged();
         }
     }
 
-    private void LoadTableStatsQuery() => LoadSql(TableStatsSql);
+    private Task LoadTableStatsQuery() => LoadSql(TableStatsSql);
 
-    private void LoadColumnStatsQuery() => LoadSql(ColumnStatsSql);
+    private Task LoadColumnStatsQuery() => LoadSql(ColumnStatsSql);
 
     private async Task SaveQueryAsync()
     {
@@ -744,6 +823,7 @@
                 return;
             }
 
+            await CancelPendingPageAsync();
             _sqlText = saved.SqlText;
             _savedQueryName = saved.Name;
             ResetResultState(resetActiveQuery: true);
@@ -925,13 +1005,15 @@
         }
 
         int affected = result.Statements.Where(s => !s.IsQuery).Sum(s => s.RowsAffected);
+        _affectedRows = affected;
         _nonQueryMessage = $"Procedure '{procedureName}' executed. {affected} row(s) affected.";
         Toast.Success(_nonQueryMessage);
         Changes.NotifyChanged();
     }
 
-    private void LoadSql(string sql)
+    private async Task LoadSql(string sql)
     {
+        await CancelPendingPageAsync();
         _sqlText = sql;
         ResetResultState(resetActiveQuery: true);
 
@@ -939,7 +1021,11 @@
             Tab.SqlText = _sqlText;
     }
 
-    private void SetResultView(QueryResultView view) => _resultView = view;
+    private async Task SetResultView(QueryResultView view)
+    {
+        if (_resultView == QueryResultView.Results && view != _resultView) await CancelPendingPageAsync();
+        _resultView = view;
+    }
 
     private string GetResultViewClass(QueryResultView view)
         => _resultView == view ? "active" : string.Empty;
@@ -975,29 +1061,6 @@
         return "No messages yet.";
     }
 
-    private void AddQueryHistory(string sql)
-    {
-        string normalized = sql.ReplaceLineEndings(" ").Trim();
-        if (normalized.Length > 86)
-            normalized = normalized[..83] + "...";
-
-        string summary = _error is not null
-            ? "Error"
-            : _nonQueryMessage
-                ?? (_activeQuerySql is not null ? "Paged results" : GetResultSummary());
-
-        string elapsedText = _elapsed is null
-            ? "pending"
-            : $"{_elapsed.Value.TotalMilliseconds:F1} ms";
-
-        _queryHistory.RemoveAll(item => string.Equals(item.Sql, sql, StringComparison.Ordinal));
-        _queryHistory.Insert(0, new QueryHistoryItem(normalized, summary, elapsedText, sql));
-        if (_queryHistory.Count > 12)
-            _queryHistory.RemoveRange(12, _queryHistory.Count - 12);
-    }
-
-    private void ClearHistory() => _queryHistory.Clear();
-
     private async Task RunSqlWithoutPagingAsync(string sql, CancellationToken ct)
     {
         var result = await ExecuteSqlAsync(sql, ct);
@@ -1014,6 +1077,7 @@
         }
         else
         {
+            _affectedRows = result.RowsAffected;
             _nonQueryMessage = $"{result.RowsAffected} row(s) affected";
             Toast.Success(_nonQueryMessage);
         }
@@ -1036,6 +1100,8 @@
     {
         _planColumns = null;
         _planRows = null;
+        _estimateGraph = null;
+        _showPlanRows = false;
         _planError = null;
         _planElapsed = null;
     }
@@ -1151,11 +1217,18 @@
             ? _queryResultsStatus.Error is null
             : _resultRows is not null;
 
-    private Task OnQueryResultsChanged(QueryResultsStatus status)
+    private async Task OnQueryResultsChanged(QueryResultsStatus status)
     {
+        if (status.ReloadVersion != _queryReloadVersion || _disposed || _activeQuerySql is null) return;
+        if (_pendingPage is { } pending)
+        {
+            _pendingPage = null;
+            await RecordAsync(pending, status.Error, status.Error is null && status.HasExactTotal ? status.TotalRows : null);
+        }
+        if (status.ReloadVersion != _queryReloadVersion || _disposed || _activeQuerySql is null) return;
         _queryResultsStatus = status;
         _elapsed = status.Elapsed;
-        return InvokeAsync(StateHasChanged);
+        await InvokeAsync(StateHasChanged);
     }
 
     private static string FormatQueryResultSummary(QueryResultsStatus status)
@@ -1500,6 +1573,7 @@
     public async ValueTask DisposeAsync()
     {
         _disposed = true;
+        await CancelPendingPageAsync();
         _completionCts?.Cancel();
         Changes.Changed -= OnDatabaseObjectsChanged;
         _queryCts?.Cancel();

@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="../css/style.css">
+    <link rel="preload" href="../js/csharpdb.bundle.js" as="script">
+    <title>Data Profiler — CSharpDB</title>
+    <meta name="description" content="Profile a table in CSharpDB Studio to find nulls, repeated values, common values, and numeric ranges. Read the scan limits and export a profile as JSON.">
+    <link rel="canonical" href="https://csharpdb.com/docs/data-profiler.html">
+    <meta property="og:title" content="Data Profiler — CSharpDB">
+    <meta property="og:description" content="Profile a table in CSharpDB Studio to find nulls, repeated values, common values, and numeric ranges. Read the scan limits and export a profile as JSON.">
+    <meta property="og:url" content="https://csharpdb.com/docs/data-profiler.html">
+    <meta property="og:image" content="https://csharpdb.com/images/og-banner.png">
+    <link rel="icon" type="image/png" href="../favicon.png">
+    <script type="application/ld+json">
+    {
+        "@context": "https://schema.org",
+        "@type": "TechArticle",
+        "name": "Data Profiler",
+        "description": "Profile a table in CSharpDB Studio to find nulls, repeated values, common values, and numeric ranges. Read the scan limits and export a profile as JSON.",
+        "url": "https://csharpdb.com/docs/data-profiler.html",
+        "isPartOf": { "@type": "WebSite", "name": "CSharpDB", "url": "https://csharpdb.com" }
+    }
+    </script>
+</head>
+<body>
+    <script>
+    window.currentPage = 'docs'; window.pagePathPrefix = '../';
+    window.pageConfig = {
+        title: 'Data Profiler',
+        description: 'Profile a table in CSharpDB Studio to find nulls, repeated values, common values, and numeric ranges. Read the scan limits and export a profile as JSON.',
+        canonicalPath: 'docs/data-profiler.html',
+        ogType: 'article',
+    };
+    </script>
+    <div id="site-nav"></div>
+    <main class="page">
+        <div class="container doc-container">
+            <aside class="doc-sidebar">
+                <nav class="doc-toc" aria-label="On this page">
+                    <h4>On This Page</h4>
+                    <ul>
+                        <li><a href="#profile-table">Profile a table</a></li>
+                        <li><a href="#read-results">Read the column statistics</a></li>
+                        <li><a href="#limits">Limits and refreshing a profile</a></li>
+                    </ul>
+                </nav>
+            </aside>
+            <div class="doc-content">
+                <h1>Data Profiler</h1>
+                <p class="lead">Use a profile to answer questions about one table, such as which columns contain missing values or how often a status occurs. Profiling reads the selected database and route without changing data or schema.</p>
+
+                <h2 id="profile-table">Profile a table</h2>
+                <ol>
+                    <li>Open <strong>Tools → Data Profiler</strong> or find it in the command palette. To start with a particular table, right-click it in Object Explorer and choose <strong>Profile Table</strong>.</li>
+                    <li>Choose the table and set <strong>Row limit</strong>. Studio starts at 10,000 and accepts 1 to 100,000 rows. Choose <strong>Profile table</strong>. You can cancel a scan while it runs.</li>
+                    <li>Check <strong>rows examined</strong> and the scan label before interpreting the statistics. <strong>Complete table scan</strong> covers every row returned for that table. <strong>Limited scan</strong> covers only the first rows returned and gives no estimate for the rest.</li>
+                    <li>Select a column to see its distribution and type-specific statistics. Choose <strong>Export JSON</strong> to save the current report.</li>
+                </ol>
+
+                <h2 id="read-results">Read the column statistics</h2>
+                <p>Suppose a column contains <code>new</code>, <code>new</code>, <code>sent</code>, and <code>NULL</code>. The profile shows one null (25%), two distinct non-null values, and one repeated occurrence. The common value <code>new</code> accounts for 50% of the four examined rows.</p>
+                <ul>
+                    <li><strong>Nulls and common values.</strong> Both percentages use all examined rows as the denominator. The common-values list shows up to ten values per column.</li>
+                    <li><strong>Distinct and repeated values.</strong> Both counts exclude nulls. Each occurrence after the first counts as a repeat. BINARY text comparison distinguishes case, while NOCASE groups case variants. Shortened display labels still use the full tracked value for counting.</li>
+                    <li><strong>Numbers.</strong> Integer and decimal minima and maxima retain their precision. The mean is approximate. A separate count shows non-finite values excluded from the range and mean.</li>
+                    <li><strong>Text and blobs.</strong> Lengths use UTF-16 units for text and bytes for blobs. The report counts empty strings and whitespace-only strings separately.</li>
+                </ul>
+
+                <h2 id="limits">Limits and refreshing a profile</h2>
+                <p>Studio profiles tables with up to 256 columns and holds the bounded query result in memory. It reads one extra row to determine whether more rows exist. Statistics cover only the rows counted as examined.</p>
+                <p>If a column exceeds 1,000 distinct values, or contains text longer than 1,024 UTF-16 units or a blob larger than 512 bytes, Studio shows a lower bound for the distinct count and explains why the frequency details are unavailable. It omits repeats and common values for that column and continues calculating the other statistics.</p>
+                <p>Switching databases clears the report. A local data or schema change marks it stale and disables export until you profile again. If another client writes to the table, rerun the profile to pick up its changes.</p>
+            </div>
+        </div>
+    </main>
+    <div id="site-footer"></div>
+    <script src="../js/csharpdb.bundle.js" defer></script>
+</body>
+</html>

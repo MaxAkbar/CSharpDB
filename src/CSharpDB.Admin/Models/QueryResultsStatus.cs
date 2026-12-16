@@ -2,6 +2,7 @@ namespace CSharpDB.Admin.Models;
 
 public sealed class QueryResultsStatus
 {
+    public int ReloadVersion { get; init; }
     public int TotalRows { get; init; }
     public int VisibleRows { get; init; }
     public int Page { get; init; }

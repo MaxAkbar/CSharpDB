@@ -1,6 +1,7 @@
 @using System.Globalization
 @using CSharpDB.DevOps
 @inject CompareDeployAdminService CompareDeploy
+@inject TabManagerService ProjectTabs
 @inject DatabaseChangeService Changes
 @inject ToastService Toast
 @inject ModalService Modal
@@ -324,6 +325,10 @@
                         @if (!string.IsNullOrWhiteSpace(_script) && !_scriptCurrent)
                         {
                             <span class="data-hygiene-stale">Script is stale</span>
+                        }
+                        @if (_scriptCurrent && !_scriptIsSnapshot && _scriptKind == CompareDeployScriptKind.Schema)
+                        {
+                            <button class="toolbar-btn" @onclick="() => ProjectTabs.OpenDatabaseProjects(_script)">Draft project migration</button>
                         }
                         <button class="toolbar-btn danger" @onclick="ApplyScriptAsync" disabled="@(!CanApplyScript)">
                             <i class="bi bi-play-fill"></i> Apply Script

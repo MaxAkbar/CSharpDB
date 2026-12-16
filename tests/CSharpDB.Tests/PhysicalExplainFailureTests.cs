@@ -48,12 +48,8 @@ public sealed class PhysicalExplainFailureTests
             """);
         await ExecuteNonQueryAsync(
             db,
-            """
-            INSERT INTO phase7_cancel_source VALUES
-                (1, 'one'),
-                (2, 'two'),
-                (3, 'three')
-            """);
+            "INSERT INTO phase7_cancel_source VALUES " +
+            string.Join(",", Enumerable.Range(1, 512).Select(i => $"({i}, 'row')")));
 
         OperationCanceledException cancellation =
             await Assert.ThrowsAnyAsync<OperationCanceledException>(
@@ -70,7 +66,8 @@ public sealed class PhysicalExplainFailureTests
                     _ = await result.ToListAsync(executionCancellation.Token);
                 });
 
-        Assert.True(Volatile.Read(ref invocationCount) >= 1);
+        // The current vectorized batch can finish. Later batches must not be drained.
+        Assert.InRange(Volatile.Read(ref invocationCount), 1, 511);
         Assert.Equal(
             executionCancellation.Token,
             cancellation.CancellationToken);

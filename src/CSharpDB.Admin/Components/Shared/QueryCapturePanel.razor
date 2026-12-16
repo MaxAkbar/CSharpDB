@@ -1,0 +1,124 @@
+@inject QueryCaptureSession Session
+@inject DatabaseClientHolder Holder
+@implements IDisposable
+
+<section aria-label="Compare captured results" class="sql-tool-panel">
+    <header><strong>Compare captured results</strong></header>
+    <div class="toolbar">
+        <select aria-label="Capture slot" @bind="_slot"><option>Baseline</option><option>Candidate</option></select>
+        <button class="toolbar-btn" disabled="@_busy" @onclick="Capture">Run &amp; capture</button>
+        @if (_busy) { <button class="toolbar-btn" @onclick="() => _cts?.Cancel()">Cancel</button> }
+        <span>Baseline: @Describe(Session.Baseline) · Candidate: @Describe(Session.Candidate)</span>
+    </div>
+    @if (Session.Baseline is { } baseline && Session.Candidate is not null)
+    {
+        <div class="toolbar"><span>Match by key (optional)</span>
+            @foreach (var name in baseline.Query.Columns.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                <label><input type="checkbox" checked="@_keys.Contains(name)" @onchange="() => Toggle(name)" /> @name</label>
+            }
+            <button class="toolbar-btn" @onclick="Compare" disabled="@_busy">Compare</button>
+        </div>
+    }
+    @if (_error is not null) { <p role="alert">@_error</p> }
+    @if (_diff is not null)
+    {
+        <p>@_diff.Count @(_diff.Count == 1 ? "difference" : "differences")</p>
+        <table><thead><tr><th>Change</th>@foreach (var column in _columns) { <th>@column</th> }</tr></thead>
+        <tbody>@foreach (var row in _diff.Skip(_page * 50).Take(50))
+        {
+            <tr><th>@row.Change</th>
+                @for (int i = 0; i < _columns.Length; i++)
+                {
+                    <td>@if (row.Before is not null && row.After is not null && !CapturedResultComparison.CellEquals(row.Before[i],row.After[i]))
+                        { <del>@Display(row.Before[i])</del> <ins>@Display(row.After[i])</ins> }
+                        else { @Display((row.After ?? row.Before!)[i]) }</td>
+                }
+            </tr>
+        }</tbody></table>
+        @if (_diff.Count > 50)
+        {
+            <button disabled="@(_page == 0)" @onclick="() => _page--">Previous</button>
+            <span>Page @(_page + 1) of @((_diff.Count + 49) / 50)</span>
+            <button disabled="@((_page + 1) * 50 >= _diff.Count)" @onclick="() => _page++">Next</button>
+        }
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public string Scope { get; set; } = "";
+    [Parameter] public TabDescriptor? Tab { get; set; }
+    [Parameter, EditorRequired] public Func<Task<string>> SelectedSql { get; set; } = default!;
+    [Parameter, EditorRequired] public Func<string, SqlRunEntry, string?, int?, Task> Record { get; set; } = default!;
+    private string _slot = "Baseline";
+    private string? _error;
+    private bool _busy, _disposed;
+    private CancellationTokenSource? _cts;
+    private IReadOnlyList<ResultDifference>? _diff;
+    private string[] _columns = [];
+    private readonly HashSet<string> _keys = new(StringComparer.OrdinalIgnoreCase);
+    private int _page;
+    private static string Describe(CaptureSlot? slot) => slot is null ? "empty" : slot.Query.Rows.Count == 1 ? "1 row" : $"{slot.Query.Rows.Count:N0} rows";
+    private static string Display(object? value) => value switch
+    {
+        null => "NULL", byte[] bytes => Convert.ToHexString(bytes), _ => Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? ""
+    };
+    protected override void OnInitialized() => Session.Changed += OnSlotsChanged;
+    private void OnSlotsChanged() => _ = InvokeAsync(() =>
+    {
+        _diff = null;
+        _keys.Clear();
+        if (!_disposed) StateHasChanged();
+    });
+    private void Toggle(string key) { if (!_keys.Remove(key)) _keys.Add(key); _diff = null; }
+    private async Task Capture()
+    {
+        if (_busy) return;
+        bool baseline = _slot == "Baseline";
+        long version = Session.Begin(baseline);
+        string scope = Scope;
+        using var cancel = new CancellationTokenSource();
+        _cts = cancel; _busy = true; _error = null;
+        SqlRunEntry? history = null;
+        int? count = null;
+        try
+        {
+            await using var lease = Holder.CaptureClient(Tab?.RouteContext);
+            string sql = await SelectedSql();
+            history = new(Guid.NewGuid(), sql, DateTimeOffset.UtcNow);
+            var query = await Task.Run(() => QueryCapture.Require(lease.Client).CaptureQueryAsync(sql, cancel.Token), cancel.Token);
+            cancel.Token.ThrowIfCancellationRequested();
+            if (_disposed || !lease.IsCurrent || scope != Scope) throw new OperationCanceledException();
+            if (!Session.Publish(baseline, version, new(scope, query))) throw new OperationCanceledException();
+            count = query.Rows.Count;
+            _diff = null;
+            _keys.Clear();
+            if (baseline) _slot = "Candidate";
+        }
+        catch (OperationCanceledException) { _error = "Query canceled."; }
+        catch (Exception ex) { _error = ex.Message; }
+        finally
+        {
+            if (history is not null) await Record(scope, history, _error, count);
+            _cts = null; _busy = false;
+        }
+    }
+    private async Task Compare()
+    {
+        if (Session.Baseline is not { } left || Session.Candidate is not { } right) return;
+        _error = null; _diff = null; _page = 0; _busy = true;
+        using var cancel = new CancellationTokenSource();
+        _cts = cancel;
+        try
+        {
+            if (left.Scope != Scope || right.Scope != Scope) throw new ArgumentException("Capture both results on the active database and route.");
+            _columns = left.Query.Columns;
+            var keys = _keys.ToArray();
+            var diff = await Task.Run(() => CapturedResultComparison.Compare(left,right,keys,cancel.Token), cancel.Token);
+            if (Session.Baseline == left && Session.Candidate == right) _diff = diff;
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _cts = null; _busy = false; }
+    }
+    public void Dispose() { Session.Changed -= OnSlotsChanged; _disposed = true; _cts?.Cancel(); }
+}

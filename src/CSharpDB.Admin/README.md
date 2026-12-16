@@ -15,14 +15,16 @@ database objects.
 - collection browsing with paged JSON document inspection, create, update,
   delete, and exact-key lookup
 - table designer for creating tables
-- SQL query tabs with paged results and guided SQL completions
+- [SQL Editor](../../www/docs/admin-ui.html#query-editor) with paged results, guided completions,
+  searchable history, personal snippets, rename previews, and captured-result comparison.
+  Studio also ships an [offline Query Editor guide](wwwroot/help/data-and-schema.html#query-editor).
 - procedure editor and execution surface
 - [Test Data Generator](https://csharpdb.com/docs/test-data-generator.html) for table/count selection,
   realistic fields, distributions, repeatable profiles, relationship-aware previews,
   and transactional appends through direct database connections
 - Database Documenter for a searchable data
   dictionary, shared descriptions, and offline HTML/Markdown exports
-- Data Profiler for read-only column statistics, common-value distributions,
+- [Data Profiler](https://csharpdb.com/docs/data-profiler.html) for read-only column statistics, common-value distributions,
   nulls, repeated values, numeric ranges, text/blob lengths, and JSON export
 - [SQL Search & Dependencies](../../www/docs/sql-search-and-dependencies.html) for definition search,
   Uses/Used by evidence, an interactive dependency graph, and advisory column-impact assessment
@@ -39,35 +41,10 @@ database objects.
   insert/update/delete totals in the apply confirmation
 - ETL pipeline designer, JSON package editor, stored pipeline catalog, and run
   history views
-- [Jobs & Scheduling](../CSharpDB.Jobs/README.md) for saved SQL, pipelines, and
+- [Jobs & Scheduling](https://csharpdb.com/docs/jobs-and-scheduling.html) for saved SQL, pipelines, and
   backups, with host activation, schedule previews, cancellation, and durable history
 - form designer and data-entry tabs from `CSharpDB.Admin.Forms`
 - report designer and preview tabs from `CSharpDB.Admin.Reports`
-
-## Data Profiler
-
-Open **Data Profiler** from Tools or the command palette, or right-click a table
-and choose **Profile Table**. Choose a row limit (1–100,000; default 10,000) and
-select **Profile table**. The report labels complete and limited scans separately.
-A limited scan describes the first rows returned; it is not a random sample and
-does not estimate whole-table statistics.
-
-Distinct and repeated counts exclude nulls. A repeated count is the number of
-occurrences beyond the first of each value. Text comparison respects BINARY or
-NOCASE collation. Numeric min/max preserve integer and decimal values; the mean
-is approximate. Text lengths use UTF-16 units and blob lengths use bytes.
-
-Common values show up to ten entries and percentages of all examined rows.
-Tracking stops at 1,000 distinct values per column, or a value larger than 1,024
-text units / 512 bytes. In those cases the report shows a distinct lower bound
-and an explanation, and omits repeated counts and common values. Other statistics
-continue across the examined rows. Tables up to 256 columns are supported.
-
-Profiles run through the selected database and route, support cancellation, and
-can be exported as JSON. Database changes clear the report; local data/schema
-notifications mark it stale. External writes after the read are not monitored.
-The profiler uses a limited SELECT and retains its result in memory; it is not a
-streaming full-database analyzer. It never changes table data or schema.
 
 ## Runtime Model
 

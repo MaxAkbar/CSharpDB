@@ -24,8 +24,11 @@ public sealed class TabManagerService
     }
 
     public void OpenTab(TabDescriptor tab)
+        => OpenTabCore(tab, inheritRoute: true);
+
+    private void OpenTabCore(TabDescriptor tab, bool inheritRoute)
     {
-        ApplyInheritedRouteContext(tab);
+        if (inheritRoute) ApplyInheritedRouteContext(tab);
 
         // Deduplicate: if a tab with this ID already exists, just activate it
         var existing = _tabs.FirstOrDefault(t => t.Id == tab.Id);
@@ -67,7 +70,29 @@ public sealed class TabManagerService
             or TabKind.DefinitionExplorer
             or TabKind.DatabaseDocumenter
             or TabKind.TestDataGenerator
+            or TabKind.PerformanceWorkbench
             or TabKind.DataProfiler;
+
+    public TabDescriptor OpenPerformanceWorkbench(string? sql = null, TabDescriptor? source = null)
+    {
+        source ??= ActiveTab;
+        var existing = _tabs.LastOrDefault(t => t.Kind == TabKind.PerformanceWorkbench
+            && t.RouteKeyspace == source?.RouteKeyspace && t.RouteKey == source?.RouteKey
+            && (sql == null || t.SqlText == sql));
+        if (existing is not null)
+        {
+            ActivateTab(existing.Id);
+            return existing;
+        }
+
+        var tab = new TabDescriptor($"performance:{Guid.NewGuid():N}", "Performance Workbench", "bi-speedometer2", TabKind.PerformanceWorkbench)
+        {
+            SqlText = sql ?? ""
+        };
+        tab.CopyRouteContextFrom(source);
+        OpenTabCore(tab, inheritRoute: false);
+        return tab;
+    }
 
     public TabDescriptor OpenDataProfilerTab(string? table = null)
     {
@@ -81,6 +106,14 @@ public sealed class TabManagerService
         }
         OpenTab(tab);
         return tab;
+    }
+
+    public void OpenDatabaseProjects(string? draft = null)
+    {
+        var tab = _tabs.FirstOrDefault(t => t.Kind == TabKind.DatabaseProjects)
+            ?? new TabDescriptor("database-projects", "Database Projects", "bi-folder", TabKind.DatabaseProjects);
+        if (draft is not null) tab.State["MigrationDraft"] = draft;
+        OpenTab(tab);
     }
 
     public TabDescriptor OpenJobsTab(CSharpDB.Client.Jobs.JobKind? kind = null, string? sourceName = null, string? backupDirectory = null)
@@ -259,14 +292,15 @@ public sealed class TabManagerService
         return _tabs.First(t => t.Id == tab.Id);
     }
 
-    public TabDescriptor OpenQueryTab(string? initialSql = null)
+    public TabDescriptor OpenQueryTab(string? initialSql = null, TabDescriptor? source = null)
     {
         int num = Interlocked.Increment(ref _queryCounter);
         var tab = new TabDescriptor($"query:{num}", $"Query {num}", "bi-terminal", TabKind.Query)
         {
             SqlText = initialSql ?? string.Empty
         };
-        OpenTab(tab);
+        if (source is not null) tab.CopyRouteContextFrom(source);
+        OpenTabCore(tab, inheritRoute: source is null);
         return tab;
     }
 

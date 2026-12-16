@@ -113,13 +113,12 @@ services, JSON-safe result contracts, and deployment preview script rendering.</
 <li><code>csharpdb compare schema &lt;source&gt; &lt;target&gt; [--json] [--script-out &lt;file&gt;]</code>
 compares two existing database files or <code>.csdbtable</code> archives and can emit a
 preview script.</li>
-<li><code>csharpdb compare data &lt;source&gt; &lt;target&gt; --table &lt;name&gt; [--key &lt;columns&gt;] [--json] [--script-out &lt;file&gt;]</code> performs keyed row comparison and can emit a
-preview data sync script with <code>INSERT</code>, <code>UPDATE</code>, and <code>DELETE</code> statements.</li>
+<li><a href="#data-compare"><code>csharpdb compare data</code></a> compares one table by key and can write a complete synchronization script. The row preview has a separate limit.</li>
 <li><code>csharpdb drift &lt;dbfile&gt; --baseline &lt;archive-or-dbfile&gt; [--table &lt;name&gt;] [--key &lt;columns&gt;] [--json]</code> reports schema drift and optional table-level
 data drift. It returns a warning exit code when drift is found.</li>
-<li>Script generation is preview-oriented: missing tables, added columns, indexes,
-views, triggers, and data row changes can be emitted as SQL, while destructive
-or unsupported schema changes are commented with warnings for review.</li>
+<li>Schema scripts can create missing tables, columns, indexes, views, and triggers.
+Review warnings and replace commented operations with the intended SQL before
+using the draft in a <a href="database-projects.html">database project</a>.</li>
 <li>Admin includes a Compare / Deploy workspace under Tools and table context
 menus. It supports independent source and target selection, schema compare,
 data compare, drift summaries, object-level schema script-out with optional
@@ -137,7 +136,7 @@ through the existing
 <li>Generated schema deployment scripts.</li>
 <li>Generated data sync scripts.</li>
 <li>CLI commands for automation and CI.</li>
-<li>Admin Compare / Deploy workflow for visual review.</li>
+<li>Admin Compare / Deploy workflow for visual review. To promote reviewed SQL through environments, follow the <a href="database-projects.html">Database Projects and Deployment walkthrough</a>.</li>
 </ul>
 <p>V1 does not ship masking, cloning, monitoring, SQL linting, dependency graphs,
 or SQL unit testing as finished features. Those remain future toolkit phases.</p>
@@ -163,12 +162,10 @@ or SQL unit testing as finished features. Those remain future toolkit phases.</p
   <td><code>.csdbtable</code> table archive</td>
   <td>Compare a live table to an exported table snapshot.</td>
 </tr>
-<tr>
-  <td>SQL script target</td>
-  <td>Future source-control target for schema scripts and migrations.</td>
-</tr>
 </tbody>
 </table>
+<p>To compare a live schema with the last applied Git migration, use
+<a href="database-projects.html#deploy">a project deployment plan</a>.</p>
 <p>Target adapters should normalize schema and row access behind shared toolkit
 interfaces so CLI and Admin use the same comparison behavior.</p>
 <h2 id="schema-compare">Schema Compare</h2>
@@ -189,24 +186,25 @@ differences where metadata is available.</li>
 destructive changes such as dropped tables, dropped columns, type changes, and
 nullable-to-not-null changes.</p>
 <h2 id="data-compare">Data Compare</h2>
-<p>Data compare should identify row-level differences for selected tables.</p>
-<p>V1 should report:</p>
-<ul>
-<li>Rows present in source but missing in target.</li>
-<li>Rows present in target but missing in source.</li>
-<li>Rows present in both with changed column values.</li>
-<li>Rows that cannot be matched because no stable key is available.</li>
-</ul>
-<p>Default key behavior:</p>
-<ul>
-<li>Use the table primary key when one exists.</li>
-<li>Require explicit <code>--key &lt;columns&gt;</code> when no primary key or stable key exists.</li>
-<li>Support composite keys when explicitly supplied.</li>
-<li>Treat <code>NULL</code>, text collation, and blobs consistently with CSharpDB value
-comparison semantics.</li>
-</ul>
-<p>The comparison should stream rows where practical so large tables do not require
-loading both sides fully into memory.</p>
+<p>In Studio, open <strong>Tools → Compare / Deploy → Data</strong>, choose the
+source and target, and select one table. Choose <strong>Compare Data</strong> to see how
+many rows would be inserted, updated, or deleted to make the target match the
+source. A row found only in the target becomes a <code>DELETE</code>.</p>
+<p>Use the primary key or supply a stable, unique key. For a composite key,
+list the columns together, for example <code>--key order_id,line_id</code>.
+Duplicate keys prevent comparison. Both tables are indexed in memory during
+comparison, so allow enough memory for all rows on both sides.</p>
+<p><strong>Preview rows</strong> limits the displayed differences.
+<strong>Preview Sync Script</strong> compares the tables again and generates
+SQL for every difference. Check the target, the full counts, and the SQL
+before confirming <strong>Apply Script</strong>.</p>
+<p>The following CLI command shows up to five differences and writes the full
+script to <code>orders-sync.sql</code>. The command leaves the target unchanged.</p>
+<pre><code class="language-powershell">csharpdb compare data source.db target.db --table orders --key id --max-preview 5 --script-out orders-sync.sql</code></pre>
+<p>Use <code>--max-preview 0</code> to see totals without any preview rows.
+The script still covers all differences, including deletes. With the SDK,
+set <code>DataCompareOptions.IncludeSyncScript</code> before comparing.
+<code>RenderSyncScript</code> rejects incomplete reports that lack the full script.</p>
 <h2 id="drift-reports">Drift Reports</h2>
 <p>Drift reports compare a database against a known baseline and summarize whether
 the current database still matches the expected state.</p>
@@ -214,7 +212,6 @@ the current database still matches the expected state.</p>
 <ul>
 <li>Backup database.</li>
 <li><code>.csdbtable</code> archive or archive manifest for table-level drift.</li>
-<li>Future SQL script/source-control target.</li>
 </ul>
 <p>The report should include:</p>
 <ul>
@@ -241,13 +238,14 @@ apply destructive changes.</p>
 <li>Use primary key or explicit key predicates.</li>
 <li>Refuse script generation when no stable key exists.</li>
 </ul>
-<p>CLI execution of generated scripts should require an explicit apply option in a
-future runtime implementation. Admin execution should require a confirmation
-step after preview.</p>
+<p>The CLI's <code>compare</code> commands write scripts for review. In Studio,
+<strong>Apply Script</strong> asks for confirmation before execution. To deploy
+versioned migrations from the CLI, review a <a href="database-projects.html#deploy">deployment plan</a>
+for the target environment.</p>
 <h2 id="cli-and-admin-workflows">CLI And Admin Workflows</h2>
 <p>CLI shapes:</p>
 <pre><code class="language-powershell">csharpdb compare schema &lt;source&gt; &lt;target&gt; [--json] [--script-out &lt;file&gt;]
-csharpdb compare data &lt;source&gt; &lt;target&gt; --table &lt;name&gt; [--key &lt;columns&gt;] [--json] [--script-out &lt;file&gt;]
+csharpdb compare data &lt;source&gt; &lt;target&gt; --table &lt;name&gt; [--key &lt;columns&gt;] [--max-preview &lt;n&gt;] [--json] [--script-out &lt;file&gt;]
 csharpdb drift &lt;dbfile&gt; --baseline &lt;archive-or-manifest&gt; [--json]
 </code></pre>
 <p>Admin workflow:</p>
@@ -280,7 +278,6 @@ or command palette with the table preselected and scripted.</li>
 <li>SQL formatting and linting.</li>
 <li>Dependency and impact analysis for table/column changes.</li>
 <li>SQL-level unit tests.</li>
-<li>Source-control schema baselines and migration review.</li>
 <li>Single-row or table restore from archives.</li>
 </ul>
 <p>These should reuse the same target adapters, diff models, archive readers, and
@@ -316,7 +313,7 @@ and procedures.</li>
 <p>Phase 3: data compare and sync scripts.</p>
 <ul>
 <li>Implement keyed row comparison for selected tables.</li>
-<li>Generate data sync script previews.</li>
+<li>Generate complete data sync scripts independently of the row preview limit.</li>
 <li>Add CLI data compare command.</li>
 <li>Add Admin data diff preview.</li>
 <li>Status: implemented.</li>

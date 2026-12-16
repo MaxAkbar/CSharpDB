@@ -321,6 +321,7 @@
             else
                 await LoadCurrentPageAsync(ct);
 
+            ct.ThrowIfCancellationRequested();
             ApplyFiltersAndSort();
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -339,7 +340,7 @@
                 _totalRows = 0;
                 _hasExactTotal = true;
                 _hasNextPage = false;
-                _loadError = ex.Message;
+                _loadError = ct.IsCancellationRequested ? "Query canceled." : ex.Message;
 
                 if (QuerySql is null)
                     Toast.Error($"Failed to load data: {ex.Message}");
@@ -1561,6 +1562,7 @@
 
         await OnQueryStatusChanged.InvokeAsync(new QueryResultsStatus
         {
+            ReloadVersion = ReloadVersion,
             TotalRows = _totalRows,
             VisibleRows = _rows.Count,
             Page = _page,

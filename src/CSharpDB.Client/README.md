@@ -333,6 +333,30 @@ var client = CSharpDbClient.Create(new CSharpDbClientOptions
 API-key mode is shared-secret authentication only. It does not provide JWT,
 RBAC, mTLS, or TLS termination.
 
+## Capture a complete query result
+
+Use `ICSharpDbQueryCaptureClient` to capture the column names and typed rows from
+one read query. Given an `ICSharpDbClient client` and a cancellation token `ct`:
+
+```csharp
+var capture = QueryCapture.Require(client);
+var result = await capture.CaptureQueryAsync("SELECT 1 AS id, 'open' AS status", ct);
+string[] columns = result.Columns;
+IReadOnlyList<object?[]> rows = result.Rows;
+```
+
+A single SELECT, read-only CTE, or compound SELECT executes once. The execution
+host enforces both limits, 100,000 rows and 64 MiB of typed payload, including
+column names. A successful call returns the complete result. Callers replacing
+a snapshot should assign the new result only after the call succeeds.
+
+Direct capture reads a forward-only cursor. Remote capture uses
+`POST /api/sql/capture` over HTTP or the server-streaming `CaptureQuery` gRPC
+method with the connection's existing credentials and route. The host completes
+the bounded capture before sending typed data in chunks of up to 64 KiB.
+Handle `NotSupportedException` for clients or older servers without capture
+support.
+
 ## Runtime diagnostics capability
 
 Runtime diagnostics are additive: `ICSharpDbClient` is unchanged, and callers

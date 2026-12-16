@@ -1,5 +1,9 @@
 # CSharpDB.Cli
 
+`DatabaseProjectCommands` routes the `project` and `deploy` command groups to
+the shared DevOps engine. See the [deployment walkthrough](../../www/docs/database-projects.html)
+for environment bindings, plan files and CI reports.
+
 Command-line shell and maintenance tool for CSharpDB.
 
 The built executable is named `csharpdb`. It can open a local database directly

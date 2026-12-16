@@ -13,6 +13,18 @@ public static class SqlEndpoints
     public static RouteGroupBuilder MapSqlEndpoints(this RouteGroupBuilder group)
     {
         group.MapPost("/sql/execute", ExecuteSql);
+        group.MapPost("/sql/capture", async (ExecuteSqlRequest request, ICSharpDbClient db, CancellationToken ct) =>
+        {
+            if (db is not ICSharpDbQueryCaptureClient capture) return Results.StatusCode(501);
+            CapturedQuery result;
+            try { result = await capture.CaptureQueryAsync(request.Sql, ct); }
+            catch (InvalidOperationException) { return Results.BadRequest(new { error = "Capture failed or exceeded 100,000 rows or 64 MiB. Narrow the query and try again." }); }
+            catch (ArgumentException) { return Results.BadRequest(new { error = "Capture requires a single read query." }); }
+            return Results.Stream(async stream =>
+            {
+                foreach (byte[] chunk in QueryCapture.Encode(result, ct)) await stream.WriteAsync(chunk, ct);
+            }, "application/octet-stream");
+        });
         return group;
     }
 

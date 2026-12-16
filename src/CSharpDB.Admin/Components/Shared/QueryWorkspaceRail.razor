@@ -1,0 +1,100 @@
+@implements IDisposable
+@inject ISqlWorkspaceStore Store
+@inject ToastService Toast
+@inject TabManagerService Tabs
+
+<aside class="query-history-rail">
+    <header>
+        <button aria-pressed="@(!_snippets)" @onclick="() => ShowAsync(false)">History</button>
+        <button aria-pressed="@_snippets" @onclick="() => ShowAsync(true)">Snippets</button>
+    </header>
+    <input aria-label="Search history or snippets" placeholder="Search SQL…" @bind="_search" @bind:event="oninput" />
+    @if (_snippets)
+    {
+        <button class="toolbar-btn" @onclick="NewSnippet">New snippet</button>
+        @if (_draft is not null)
+        {
+            <input aria-label="Snippet name" placeholder="Name" @bind="_name" />
+            <textarea aria-label="Snippet SQL" rows="5" @bind="_sql"></textarea>
+            <button class="toolbar-btn" @onclick="SaveSnippet">Save snippet</button>
+            <button class="toolbar-btn" @onclick="() => _draft = null">Cancel</button>
+        }
+        @foreach (var snippet in _page.Snippets.Where(s => Matches(s.Name) || Matches(s.Sql)))
+        {
+            <article @key="snippet.Id">
+                <strong>@snippet.Name</strong>
+                <button @onclick="() => InsertAsync(snippet.Sql)">Insert</button>
+                <button @onclick="() => Edit(snippet)">Edit</button>
+                <button @onclick='() => Change("deleteSnippet", snippet.Id)'>Delete</button>
+            </article>
+        }
+    }
+    else
+    {
+        <select aria-label="Filter history by outcome" @bind="_outcome">
+            <option value="">All outcomes</option><option>Succeeded</option><option>Failed</option><option>Canceled</option>
+        </select>
+        <button @onclick='() => Change("pause", !_page.Paused)'>@(_page.Paused ? "Resume recording" : "Pause recording")</button>
+        <button @onclick='() => Change("clear")'>Clear history</button>
+        @foreach (var item in _page.History.Where(x => Matches(x.Sql) && (_outcome == "" || x.Outcome == _outcome)))
+        {
+            <article @key="item.Id">
+                <button class="query-history-item" title="Open in new query tab" @onclick="() => Open(item.Sql)">
+                    <strong>@item.Sql</strong><span>@item.Outcome · @item.Milliseconds.ToString("N0") ms @if (item.Rows.HasValue) { <text>· @item.Rows @(item.Rows == 1 ? "row" : "rows")</text> }</span>
+                    <small>@item.Started.ToLocalTime().ToString("g")</small>
+                </button>
+                <button @onclick='() => Change("deleteRun", item.Id)'>Delete</button>
+            </article>
+        }
+    }
+</aside>
+@code {
+    [Parameter, EditorRequired] public string Scope { get; set; } = "";
+    [Parameter] public TabDescriptor? Tab { get; set; }
+    [Parameter, EditorRequired] public Func<Task<string>> SelectedSql { get; set; } = default!;
+    [Parameter, EditorRequired] public Func<string,Task> InsertAsync { get; set; } = default!;
+    private SqlWorkspacePage _page = new([], [], false);
+    private string _search = "", _outcome = "", _name = "", _sql = "";
+    private Guid? _draft;
+    private bool _snippets;
+    private long _generation;
+
+    protected override void OnInitialized() => Store.Changed += OnChange;
+    private void OnChange(string key)
+    {
+        if (key == (_snippets ? "snippets" : Scope)) _ = InvokeAsync(RefreshAsync);
+    }
+    public void Dispose() { Store.Changed -= OnChange; _generation++; }
+    protected override async Task OnAfterRenderAsync(bool first)
+    {
+        if (first) await RefreshAsync();
+    }
+    public Task RefreshAsync() => Change("read");
+    private async Task<bool> Change(string op, object? value = null)
+    {
+        long generation = ++_generation;
+        try
+        {
+            var page = await Store.ChangeAsync(_snippets ? "snippets" : Scope, op, value);
+            if (op == "read" && generation == _generation) { _page = page; StateHasChanged(); }
+            return true;
+        }
+        catch (Exception ex) { Toast.Warning("SQL workspace unavailable: " + ex.Message); return false; }
+    }
+    private bool Matches(string text) => text.Contains(_search, StringComparison.OrdinalIgnoreCase);
+    private void Open(string sql) => Tabs.OpenQueryTab(sql, Tab);
+    private async Task ShowAsync(bool snippets)
+    {
+        _snippets = snippets;
+        _search = "";
+        _page = new([], [], false);
+        await RefreshAsync();
+    }
+    private async Task NewSnippet() => Edit(new(Guid.NewGuid(), "", await SelectedSql()));
+    private void Edit(SqlSnippet s) { _draft = s.Id; _name = s.Name; _sql = s.Sql; }
+    private async Task SaveSnippet()
+    {
+        if (_draft is not Guid id || string.IsNullOrWhiteSpace(_name) || string.IsNullOrWhiteSpace(_sql)) return;
+        if (await Change("snippet", new SqlSnippet(id, _name.Trim(), _sql))) _draft = null;
+    }
+}

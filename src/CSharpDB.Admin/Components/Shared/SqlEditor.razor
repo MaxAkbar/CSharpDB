@@ -246,7 +246,21 @@
         _dotNetRef?.Dispose();
     }
 
-    private sealed class EditorState
+    public ValueTask<EditorState> ReadSelectionAsync()
+        => JS.InvokeAsync<EditorState>("editorInterop.getEditorState", _editorId);
+
+    public async Task InsertAsync(string sql)
+    {
+        var selection = await ReadSelectionAsync();
+        var state = await JS.InvokeAsync<EditorState>("editorInterop.replaceEditorText", _editorId,
+            selection.SelectionStart, selection.SelectionEnd, sql, selection.SelectionStart + sql.Length);
+        Value = state.Value ?? "";
+        UpdateHighlight();
+        CloseCompletions();
+        await ValueChanged.InvokeAsync(Value);
+    }
+
+    public sealed class EditorState
     {
         public string? Value { get; set; }
         public int SelectionStart { get; set; }

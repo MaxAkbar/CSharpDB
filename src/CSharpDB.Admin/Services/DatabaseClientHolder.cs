@@ -129,6 +129,13 @@ public sealed class DatabaseClientHolder : ICSharpDbClient, ICSharpDbDefinitionC
     // ── Delegated members ──────────────────────────────────
 
     public string DataSource => _inner.DataSource;
+    internal string WorkspaceConnectionSource
+    {
+        get
+        {
+            lock (_lock) return (_inner as CSharpDbShardedClient)?.MasterCatalogPath ?? _inner.DataSource;
+        }
+    }
     public bool SupportsShardAdmin => _shardAdmin is not null;
     public bool SupportsMasterCatalogBootstrap
     {

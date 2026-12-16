@@ -89,7 +89,7 @@ public sealed class JobsTransportTests
         finally { Directory.Delete(folder, true); }
     }
 
-    private sealed class Factory(string path) : WebApplicationFactory<Program>
+    internal sealed class Factory(string path) : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
