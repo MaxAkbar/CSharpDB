@@ -97,6 +97,17 @@ internal sealed class GrpcClientLease(GrpcTransportClient owner, Func<GrpcTransp
         catch { Complete(method, transactionId, null, failed: true); throw; }
     }
 
+    internal IDisposable TrackCapture()
+    {
+        Begin("CaptureQuery", null);
+        return new CaptureLease(this);
+    }
+
+    private sealed class CaptureLease(GrpcClientLease owner) : IDisposable
+    {
+        public void Dispose() => owner.Complete("CaptureQuery", null, null, failed: false);
+    }
+
     private void Begin(string method, string? transactionId)
     {
         lock (_gate)

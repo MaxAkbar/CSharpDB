@@ -28,10 +28,11 @@
     }
     </script>
     <style>
-        .roadmap-section { margin-bottom: 64px; }
-        .roadmap-section h2 { display: flex; align-items: center; gap: 12px; }
+        .roadmap-section { margin-bottom: 64px; scroll-margin-top: calc(var(--nav-height) + 16px); }
+        .roadmap-section h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
         .roadmap-badge {
             display: inline-block;
+            white-space: nowrap;
             font-size: 0.7rem;
             font-weight: 700;
             text-transform: uppercase;
@@ -39,6 +40,7 @@
             padding: 3px 10px;
             border-radius: 100px;
         }
+        .roadmap-badge-unreleased { background: var(--accent-glow); color: var(--text-primary); }
         .roadmap-badge-done { background: rgba(34, 197, 94, 0.15); color: var(--success); }
         .roadmap-badge-planned { background: rgba(59, 130, 246, 0.15); color: var(--info); }
         .roadmap-badge-research { background: rgba(168, 85, 247, 0.15); color: #a855f7; }
@@ -67,12 +69,15 @@
             gap: 12px;
             margin-bottom: 8px;
         }
-        .roadmap-item h4 {
+        .roadmap-item h3, .roadmap-item h4 {
             margin: 0;
             font-size: 0.95rem;
             font-weight: 600;
             color: var(--text-primary);
         }
+        .roadmap-item h3 { margin-bottom: 8px; }
+        .roadmap-item h3 a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+        .roadmap-item h3 a:hover { color: var(--accent-hover); }
         .roadmap-item p {
             margin: 0;
             font-size: 0.85rem;
@@ -110,8 +115,14 @@
         }
 
         @media (max-width: 768px) {
+            .doc-content { overflow-wrap: anywhere; }
             .roadmap-grid { grid-template-columns: 1fr; }
             .milestone-grid { grid-template-columns: 1fr; }
+        }
+        @media (max-width: 480px) {
+            .roadmap-item-header { flex-wrap: wrap; gap: 6px; }
+            .doc-content table th, .doc-content table td { padding: 8px; }
+            .doc-content table td:first-child { width: 32%; }
         }
     </style>
 </head>
@@ -131,10 +142,45 @@
         <div class="container doc-container">
             <div class="doc-content full-width">
                 <h1>Roadmap</h1>
-                <p class="lead">Planned direction for CSharpDB — organized by timeframe and priority. Availability for the audited SQL surface is tracked separately.</p>
+                <p class="lead">Explore what’s in development, what’s planned, and what CSharpDB has shipped.</p>
                 <div class="callout callout-info">
-                    <strong>Separate plans from availability.</strong> The <a href="docs/sql.html">SQL Reference</a> documents shipped SQL behavior and current limits. The long-form roadmap is preserved as <a href="roadmap-reference.html">Roadmap Source Reference</a>.
+                    Check the <a href="changelog.html#published-releases">published releases</a> for availability and the <a href="docs/sql.html">SQL Reference</a> for supported SQL and current limits. The <a href="roadmap-reference.html">original roadmap</a> is archived.
                 </div>
+
+                <section class="roadmap-section" id="unreleased">
+                    <h2>
+                        Studio and CLI tools
+                        <span class="roadmap-badge roadmap-badge-unreleased">Unreleased</span>
+                    </h2>
+                    <p>The development build includes these six changes. See the <a href="changelog.html#unreleased">changelog</a> for release highlights.</p>
+
+                    <div class="roadmap-grid">
+                        <div class="roadmap-item">
+                            <h3><a href="docs/database-projects.html">Database Projects</a></h3>
+                            <p>Review SQL migrations in Git and deploy the same commit to each environment from Studio or the CLI. Unexpected schema drift and failed prechecks block deployment. Each environment keeps its own history.</p>
+                        </div>
+                        <div class="roadmap-item">
+                            <h3><a href="docs/admin-ui.html#performance-workbench">Performance Workbench</a></h3>
+                            <p>Inspect a graphical query plan in Studio, then measure the query to compare estimated and actual row counts. Compare saved timings before and after a change without rerunning the SQL.</p>
+                        </div>
+                        <div class="roadmap-item">
+                            <h3><a href="docs/admin-ui.html#query-editor">SQL Editor</a></h3>
+                            <p>Search persistent query history, reuse personal snippets, and preview dependencies before renaming a table or column. Compare two captured results by key to see which cells changed.</p>
+                        </div>
+                        <div class="roadmap-item">
+                            <h3><a href="docs/jobs-and-scheduling.html">Jobs &amp; Scheduling</a></h3>
+                            <p>Schedule saved queries, ETL pipelines, and backups. Choose how to handle missed runs and review run history. Jobs start disabled. Use a running daemon for unattended execution.</p>
+                        </div>
+                        <div class="roadmap-item">
+                            <h3><a href="docs/database-devops.html#data-compare">Data Compare</a></h3>
+                            <p>Generate a complete sync script for one table in Studio or the CLI. The preview limit controls how many differences you see. The script includes every insert, update, and delete.</p>
+                        </div>
+                        <div class="roadmap-item">
+                            <h3><a href="docs/data-profiler.html">Data Profiler</a></h3>
+                            <p>Find nulls, repeated values, and numeric ranges by column in Studio. Export the profile as JSON. When you limit a scan, the statistics describe only the rows examined.</p>
+                        </div>
+                    </div>
+                </section>
 
                 <!-- ════════ NEAR-TERM ════════ -->
                 <div class="roadmap-section">
@@ -150,7 +196,7 @@
                                 <h4>Source-Generated Collections</h4>
                                 <span class="roadmap-badge roadmap-badge-done">Done</span>
                             </div>
-                            <p>No-reflection, trim-safe typed collection API via <code>CSharpDB.Generators</code> with <code>GetGeneratedCollectionAsync&lt;T&gt;()</code>, <code>GeneratedCollection&lt;T&gt;</code>, generated field metadata, binary direct payloads for supported shapes, and NativeAOT-friendly model registration.</p>
+                            <p><code>CSharpDB.Generators</code> provides trim-safe, reflection-free typed collections through <code>GetGeneratedCollectionAsync&lt;T&gt;()</code> and <code>GeneratedCollection&lt;T&gt;</code>. Generated models include field metadata and index bindings, with direct binary payloads for supported shapes and JSON fallback for other shapes. Smoke tests cover trimming and NativeAOT.</p>
                         </div>
                         <div class="roadmap-item">
                             <div class="roadmap-item-header">
@@ -476,13 +522,6 @@
                                 <span class="roadmap-badge roadmap-badge-done">Done</span>
                             </div>
                             <p>Inverted index support with tokenization, stemming, and relevance ranking.</p>
-                        </div>
-                        <div class="roadmap-item">
-                            <div class="roadmap-item-header">
-                                <h4>Source-Generated Collections</h4>
-                                <span class="roadmap-badge roadmap-badge-done">Done</span>
-                            </div>
-                            <p>Current phase is complete: opt-in generated models provide <code>GetGeneratedCollectionAsync&lt;T&gt;</code>, generated descriptors/index bindings, binary direct payloads for supported shapes, JSON fallback for unsupported shapes, and trim/NativeAOT smoke coverage.</p>
                         </div>
                         <div class="roadmap-item">
                             <div class="roadmap-item-header">

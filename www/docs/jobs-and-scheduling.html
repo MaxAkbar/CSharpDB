@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="../css/style.css">
+    <link rel="preload" href="../js/csharpdb.bundle.js" as="script">
+    <title>Jobs &amp; Scheduling — CSharpDB</title>
+    <meta name="description" content="Schedule saved SQL, ETL pipelines, and backups in CSharpDB Studio or on the daemon. Preview run times, activate a host, and inspect or recover interrupted jobs.">
+    <link rel="canonical" href="https://csharpdb.com/docs/jobs-and-scheduling.html">
+    <meta property="og:title" content="Jobs &amp; Scheduling — CSharpDB">
+    <meta property="og:description" content="Schedule saved SQL, ETL pipelines, and backups in CSharpDB Studio or on the daemon. Preview run times, activate a host, and inspect or recover interrupted jobs.">
+    <meta property="og:url" content="https://csharpdb.com/docs/jobs-and-scheduling.html">
+    <meta property="og:image" content="https://csharpdb.com/images/og-banner.png">
+    <link rel="icon" type="image/png" href="../favicon.png">
+    <script type="application/ld+json">
+    {
+        "@context": "https://schema.org",
+        "@type": "TechArticle",
+        "name": "Jobs & Scheduling",
+        "description": "Schedule saved SQL, ETL pipelines, and backups in CSharpDB Studio or on the daemon. Preview run times, activate a host, and inspect or recover interrupted jobs.",
+        "url": "https://csharpdb.com/docs/jobs-and-scheduling.html",
+        "isPartOf": { "@type": "WebSite", "name": "CSharpDB", "url": "https://csharpdb.com" }
+    }
+    </script>
+</head>
+<body>
+    <script>
+    window.currentPage = 'docs'; window.pagePathPrefix = '../';
+    window.pageConfig = {
+        title: 'Jobs & Scheduling',
+        description: 'Schedule saved SQL, ETL pipelines, and backups in CSharpDB Studio or on the daemon. Preview run times, activate a host, and inspect or recover interrupted jobs.',
+        canonicalPath: 'docs/jobs-and-scheduling.html',
+        ogType: 'article',
+    };
+    </script>
+    <div id="site-nav"></div>
+    <main class="page">
+        <div class="container doc-container">
+            <aside class="doc-sidebar">
+                <nav class="doc-toc" aria-label="On this page">
+                    <h4>On This Page</h4>
+                    <ul>
+                        <li><a href="#schedule-job">Schedule a job</a></li>
+                        <li><a href="#execution-host">Choose an execution host</a></li>
+                        <li><a href="#schedules">Schedules and missed runs</a></li>
+                        <li><a href="#history">Run history and recovery</a></li>
+                        <li><a href="#api">SDK and HTTP endpoints</a></li>
+                    </ul>
+                </nav>
+            </aside>
+            <div class="doc-content">
+                <h1>Jobs &amp; Scheduling</h1>
+                <p class="lead">A job runs one saved query, stored ETL pipeline, or database backup. Choose the host that will still be running when the job is due.</p>
+
+                <h2 id="schedule-job">Schedule a job</h2>
+                <ol>
+                    <li>Open <strong>Tools → Jobs &amp; Scheduling</strong> and choose <strong>New job</strong>. You can also start from <strong>Schedule saved query</strong> in the SQL Editor, <strong>Schedule</strong> beside a stored pipeline, or <strong>Schedule backup</strong> in Storage.</li>
+                    <li>Name the job and choose its action. For SQL or ETL, select an existing saved definition. For a backup, enter an existing absolute directory on the execution host. Each backup gets a timestamp, run ID, and manifest. An existing destination causes the run to fail.</li>
+                    <li>Choose a schedule, time zone, missed-run policy, and timeout. Select <strong>Validate &amp; preview</strong> to check the source and see up to five upcoming occurrences in UTC. Choose <strong>Save job</strong>. New jobs start disabled.</li>
+                    <li>Select <strong>Activate on this host</strong> for the database. Use <strong>Run now</strong> to try a disabled job on a ready, active host. Select <strong>Enable</strong> when you want scheduled runs to begin.</li>
+                </ol>
+
+                <h2 id="execution-host">Choose an execution host</h2>
+                <p>With a direct Studio connection, jobs run while the Studio host has that database open. Closing a browser tab leaves the host running. Switching databases or closing desktop Studio stops local dispatch and requests cancellation of the current action.</p>
+                <p>For unattended jobs, connect Studio to a running daemon. Disconnecting Studio leaves the daemon running its jobs. Backup paths, pipeline callbacks, and callback policies belong to the execution host. A direct SDK connection, a sharded database, and the standalone REST host do not start a scheduler.</p>
+                <p>Job definitions and run history travel with the database. Activation is local to the host account and database location. Activate the new host explicitly after copying a database. <strong>Deactivate host</strong> pauses dispatch and preserves queued work. Disabling or archiving a job cancels its queued work. To stop an active run, select <strong>Cancel</strong> in run history.</p>
+
+                <h2 id="schedules">Schedules and missed runs</h2>
+                <p>Choose <strong>Once</strong>, a fixed <strong>Interval</strong> of at least one minute, <strong>Daily</strong>, <strong>Weekly</strong> on selected weekdays, or five-field <strong>Cron</strong>. Fixed intervals follow elapsed UTC time. Calendar schedules use a time-zone ID available on the execution host.</p>
+                <p>Cron fields are minute, hour, day of month, month, and weekday. For example, <code>0 9 * * 1-5</code> runs at 09:00 Monday through Friday in the selected zone. If day of month and weekday are both constrained, both must match. Seconds, macros, and <code>H</code> jitter are unsupported. A daily time in a spring clock gap moves forward to the first valid time. A daily time in a fall repeat runs once. Interval cron expressions can fire in both repeated offsets.</p>
+                <p>The scheduler polls every 15 seconds and allows 60 seconds of lateness. For an overdue backlog, <strong>Skip</strong> skips the missed interval. <strong>Catch up once (latest only)</strong> queues its most recent occurrence. Only one action executes per database. If a job is already queued or running, further occurrences of that job are recorded as skipped.</p>
+
+                <h2 id="history">Run history and recovery</h2>
+                <p>Select <strong>Details</strong> in <strong>Run history</strong> to inspect the outcome, source snapshot, settings and SHA-256 hash, row counts, and errors. Pipeline runs include the ETL run ID, and backups include the backup and manifest paths. SQL history records counts and omits result rows.</p>
+                <p>SQL and pipeline jobs resolve the latest saved definition when dispatched. If the definition is missing, the run fails. <strong>Rerun latest</strong> starts a new manual run using the current definition. History keeps completed runs for 90 days, up to 1,000 per job. Active runs stay in history, and backup files have a separate lifetime that you manage.</p>
+                <p>The default timeout is 30 minutes. Cancellation is cooperative, so the execution slot stays occupied until the action stops. SQL and ETL work may have committed before failure or cancellation. After a host restart, queued work can resume. A previously running job is marked <strong>Interrupted</strong> and receives no automatic retry. Check the recorded source and any database or backup effects before rerunning it.</p>
+
+                <h2 id="api">SDK and HTTP endpoints</h2>
+                <p>For remote management, obtain the optional <code>ICSharpDbJobsClient</code> and call <code>GetJobsStatusAsync</code> first. Older or unsupported servers report <code>Supported = false</code>. HTTP and gRPC use the host's configured API-key policy. The HTTP routes below are relative to <code>/api/jobs</code>.</p>
+                <table>
+                    <thead><tr><th scope="col">Method and path</th><th scope="col">Purpose</th></tr></thead>
+                    <tbody>
+                        <tr><td><code>GET /status</code></td><td>Read capability, readiness, activation, queue depth, and the last error.</td></tr>
+                        <tr><td><code>POST /activation</code></td><td>Activate or deactivate this host with a Boolean <code>activated</code> field.</td></tr>
+                        <tr><td><code>GET /?includeArchived=false</code></td><td>List job definitions.</td></tr>
+                        <tr><td><code>PUT /</code></td><td>Create or edit a <code>JobDefinition</code>. Edits require the current revision.</td></tr>
+                        <tr><td><code>POST /validate</code></td><td>Validate a definition and preview upcoming occurrences.</td></tr>
+                        <tr><td><code>POST /{id}/enabled</code></td><td>Enable or disable a job with a Boolean <code>enabled</code> field.</td></tr>
+                        <tr><td><code>POST /{id}/archive</code></td><td>Archive a job and cancel its queued occurrences.</td></tr>
+                        <tr><td><code>POST /{id}/run</code></td><td>Request a manual run. Reusing the same <code>requestKey</code> deduplicates requests within retained history.</td></tr>
+                        <tr><td><code>POST /runs/{runId}/cancel</code></td><td>Request cancellation of a queued or running occurrence.</td></tr>
+                        <tr><td><code>GET /runs?jobId=…&amp;offset=0&amp;limit=50</code></td><td>Page through history. Omit <code>jobId</code> for all jobs. Each page accepts up to 100 records.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </main>
+    <div id="site-footer"></div>
+    <script src="../js/csharpdb.bundle.js" defer></script>
+</body>
+</html>

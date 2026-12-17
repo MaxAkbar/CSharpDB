@@ -42,6 +42,10 @@
                     <li>Use page size and pager controls for large tables.</li>
                 </ul>
 
+                <h2 id="data-profiler">Data Profiler</h2>
+                <p>Right-click a table in Object Explorer and choose <strong>Profile Table</strong>, or open <strong>Tools → Data Profiler</strong> and choose the table. Set the row limit and select <strong>Profile table</strong>. A limited scan describes the first rows returned. Check <strong>rows examined</strong> before interpreting any percentage.</p>
+                <p>Select a column to inspect nulls, repeated values, common values, and ranges. Choose <strong>Export JSON</strong> to save the report. If Studio marks it stale after a data or schema change, run the profile again to enable export.</p>
+
                 <h2>System Catalog and Internal Storage</h2>
                 <p><strong>System Catalog</strong> contains the supported read-only <code>sys.*</code> views for tables, columns, relationships, constraints, functions, temporary objects, statistics, and feature metadata. Open an entry to inspect its current rows with the suggested query.</p>
                 <p><strong>Internal Storage</strong> shows the physical tables maintained by CSharpDB and Studio features. These backing tables are shown for troubleshooting and inventory only. Select one to open its filtered <code>sys.internal_tables</code> record; use the logical replacement shown beside it for normal work.</p>
@@ -96,18 +100,44 @@
                     <a class="button" href="data-modeler.html#review-apply">Review and apply changes</a>
                 </div>
 
-                <h2>Query Editor</h2>
+                <h2 id="query-editor">Query Editor</h2>
                 <p>Use query tabs for ad hoc SQL, saved queries, query plans, table stats, column stats, and result review.</p>
                 <table>
                     <thead><tr><th>Action</th><th>Description</th></tr></thead>
                     <tbody>
                         <tr><td>Run</td><td>Executes SQL and shows results, row count, and elapsed time.</td></tr>
-                        <tr><td>Estimate</td><td>Runs <code>EXPLAIN ESTIMATE FOR</code> to show query-estimation inputs and planner decisions without executing the target query.</td></tr>
+                        <tr><td>Estimate</td><td>Shows planner decisions as a tree without running the query. Choose <strong>Show diagnostics</strong> for the original <code>EXPLAIN ESTIMATE FOR</code> table.</td></tr>
+                        <tr><td><a href="#performance-workbench">Performance Workbench</a></td><td>Opens the selected SQL or the full editor on the same route.</td></tr>
                         <tr><td>Analyze</td><td>Runs <code>ANALYZE</code> to collect persisted table, column, histogram, and index-prefix statistics for the query planner.</td></tr>
                         <tr><td>Format</td><td>Reformats SQL for readability.</td></tr>
                         <tr><td>Save</td><td>Stores reusable SQL in the saved query catalog.</td></tr>
                     </tbody>
                 </table>
+
+                <h3 id="performance-workbench">Performance Workbench</h3>
+                <ol>
+                    <li>Open <strong>Performance Workbench</strong> from Tools or the query editor. Select one read query and choose <strong>Show plan</strong> or press <kbd>Ctrl+Enter</kbd> for a preview without execution. Some queries require execution to obtain a plan.</li>
+                    <li><strong>Run &amp; measure</strong> executes the query once. Select an operator to inspect estimated and actual rows, loops and elapsed time. Each time includes child operators. Use the root for the total.</li>
+                    <li>Choose <strong>Save measurement</strong> before changing the query or index. Measure again, then choose <strong>Compare</strong> and select the two runs. Studio pairs operators by tree position without rerunning SQL. A negative time change means the second run took less time.</li>
+                </ol>
+                <p><strong>Saved</strong> lets you search, reopen or delete measurements for this connection, database and route. They include the full measured SQL and stay in your browser profile or Windows local application data. Avoid saving secrets.</p>
+
+                <h3>History and personal snippets</h3>
+                <p>Open <strong>History</strong> beside the editor to search SQL or filter by outcome. Select a run to reopen it in a new query tab on the same route. Recording is on by default. Repeated runs appear separately. A paged query records its first-page outcome only. Query tabs share up to 1,000 entries from the last 90 days for each connection, database, and route. Use <strong>Pause recording</strong>, delete a single run, or choose <strong>Clear history</strong> for the current scope.</p>
+                <p>Select SQL and choose <strong>Snippets</strong> &rarr; <strong>New snippet</strong>, give it a name, then choose <strong>Save snippet</strong>. An empty selection copies the whole editor. Search by name or SQL to edit, delete, or insert a snippet. <strong>Insert</strong> replaces your selection or inserts at the caret and returns focus to the editor. Personal snippets are available across databases. Use a database saved query when you want to schedule the SQL.</p>
+                <p>Browser Studio keeps history and snippets in the current browser profile for this site. Desktop Studio keeps them in your Windows local application data across launches, including port changes.</p>
+
+                <h3>Preview rename</h3>
+                <p>Place the caret on a table or column, then choose <strong>Preview rename</strong>. Check the selected table and column, or choose <strong>Whole table</strong>. Enter the new name and choose <strong>Inspect impact</strong>. Review blockers, confirmed references, indirect effects, and any definitions flagged for manual review. Studio flags incomplete analysis when some dependencies could not be checked.</p>
+                <p><strong>Open SQL draft</strong> puts the quoted rename statement in a new tab on the same route and preserves the original query. The rename takes effect only after you choose <strong>Run</strong> and the statement succeeds.</p>
+
+                <h3>Compare captured results</h3>
+                <ol>
+                    <li>Select one read query, or put just that query in the editor. Choose <strong>Compare results</strong> &rarr; <strong>Baseline</strong> &rarr; <strong>Run &amp; capture</strong>.</li>
+                    <li>After changing the query or the data, capture the second result into <strong>Candidate</strong> on the same connection, database, and route.</li>
+                    <li>Choose <strong>Compare</strong> to see added and removed rows, including duplicate occurrences. To see before-and-after cells for a changed row, select a unique, non-null key. You can combine multiple columns. Page through the differences with <strong>Previous</strong> and <strong>Next</strong>.</li>
+                </ol>
+                <p>Both results must have the same uniquely named columns, in any order. Each capture executes once and is limited to 100,000 rows and 64 MiB. A failed or canceled capture keeps the previous slot. Comparing uses only the captured results. Slots are shared across query tabs until you switch databases or end the session. Remote capture requires an HTTP or gRPC server that supports it.</p>
 
                 <div class="next">
                     <a class="button" href="workspace.html">Back: Workspace</a>

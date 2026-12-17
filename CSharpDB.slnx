@@ -38,6 +38,7 @@
     <Project Path="samples/trusted-csharp-host/TrustedCSharpHostSample.csproj" />
   </Folder>
   <Folder Name="/src/">
+    <Project Path="src/CSharpDB.Jobs/CSharpDB.Jobs.csproj" />
     <Project Path="src/CSharpDB/CSharpDB.csproj" />
     <Project Path="src/CSharpDB.Observability/CSharpDB.Observability.csproj" />
     <Project Path="src/CSharpDB.Primitives/CSharpDB.Primitives.csproj" />
@@ -82,6 +83,7 @@
     <Project Path="src/CSharpDB.Mcp/CSharpDB.Mcp.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/CSharpDB.Jobs.Tests/CSharpDB.Jobs.Tests.csproj" />
     <Project Path="tests/CSharpDB.DataGeneration.Tests/CSharpDB.DataGeneration.Tests.csproj" />
     <Project Path="tests/CSharpDB.Tests/CSharpDB.Tests.csproj" />
     <Project Path="tests/CSharpDB.Observability.Tests/CSharpDB.Observability.Tests.csproj" />

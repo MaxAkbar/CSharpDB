@@ -340,7 +340,29 @@ public sealed class AdminDesktopShellEndpointTests
     }
 
     private static string NewTempDbPath()
-        => Path.Combine(Path.GetTempPath(), $"csharpdb_admin_desktop_{Guid.NewGuid():N}.db");
+    {
+        return Path.Combine(Path.GetTempPath(), $"csharpdb_admin_desktop_{Guid.NewGuid():N}.db");
+    }
+
+    [Theory]
+    [InlineData(null, HttpStatusCode.Unauthorized)]
+    [InlineData("wrong", HttpStatusCode.Unauthorized)]
+    [InlineData("shutdown-test", HttpStatusCode.Accepted)]
+    public async Task Shutdown_RequiresDesktopToken(string? token, HttpStatusCode expected)
+    {
+        string path = NewTempDbPath();
+        try
+        {
+            await using var factory = new TestAdminFactory(path, new Dictionary<string, string?>
+            { ["CSharpDB:DesktopShell"] = "true", ["CSharpDB:DesktopShellToken"] = "shutdown-test" });
+            using var client = factory.CreateClient();
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/_desktop/shutdown");
+            if (token is not null) request.Headers.Add(DesktopShellEndpoints.TokenHeaderName, token);
+            using var response = await client.SendAsync(request, Ct);
+            Assert.Equal(expected, response.StatusCode);
+        }
+        finally { await DeleteDatabaseFilesAsync(path); }
+    }
 
     private sealed class TestAdminFactory(
         string dbPath,

@@ -12,6 +12,12 @@ Compare / Deploy workspace. It keeps compare and script behavior in one place
 so command-line, embedded, and Admin workflows produce the same reports and SQL
 previews.
 
+`Projects/DatabaseProject.cs` loads versioned SQL projects. `ProjectCatalog`
+verifies replay against the SQL catalog, and `DatabaseDeployment` owns planning,
+transactional application, run history and report serialization for CLI and Studio.
+`ProjectGit` resolves committed revisions and performs desktop checkout operations.
+The operator walkthrough is in [Database Projects and Deployment](../../www/docs/database-projects.html).
+
 ## Overview
 
 The project compares database-like targets without introducing a new storage
@@ -30,8 +36,20 @@ Current report types:
 - `SchemaDiffReport` for schema differences
 - `DataDiffReport` for keyed row differences
 - `DriftReport` for combined schema and optional data drift
+- `DataProfileReport` for bounded table and column statistics
 
 ## Main Components
+
+### Data Profiler
+
+`DataProfileService.ProfileAsync(client, options, ct)` reads a table through
+`ICSharpDbClient` using a quoted SELECT with `LIMIT MaxRows + 1`. The extra row
+sets `HasMoreRows`. Statistics cover `RowsExamined`. Cancellation and query
+failure return no report. The service supports tables with up to 256 columns.
+`DataProfileOptions` accepts up to 100,000 rows, 1,000 distinct values per
+column, and 20 common values (default 10). See the
+[Data Profiler guide](https://csharpdb.com/docs/data-profiler.html) for
+interpreting results and frequency limits.
 
 ### Schema Compare
 
@@ -85,9 +103,17 @@ The report includes:
 - Preview rows capped by `MaxPreviewRows`
 - Changed column names for modified rows
 
-`RenderSyncScript` emits a preview SQL script with `INSERT`, `UPDATE`, and
-`DELETE` statements. The script is intended for review and guarded execution,
-not silent deployment.
+Set `DataCompareOptions.IncludeSyncScript = true` when a synchronization script
+is needed. The comparison captures every `INSERT`, `UPDATE`, and `DELETE` while
+`MaxPreviewRows` limits only `Rows` and `Summary.PreviewRowCount`. Full difference
+totals are always reported, even with a zero-row preview.
+
+`RenderSyncScript` returns the complete captured script for review and guarded
+execution. It also accepts fully populated reports produced without capture,
+but rejects truncated or unresolved reports rather than emitting partial SQL.
+Captured SQL is internal, in-process state and is not included in JSON reports.
+A deserialized truncated report must be compared again with `IncludeSyncScript`
+enabled before generating SQL.
 
 ### Drift Reports
 
@@ -150,6 +176,7 @@ DataDiffReport report = await service.CompareAsync(
         TableName = "customers",
         KeyColumns = ["id"],
         MaxPreviewRows = 100,
+        IncludeSyncScript = true,
     },
     ct);
 
@@ -212,6 +239,8 @@ This project is intentionally UI- and transport-neutral.
 - Schema compare is proportional to the number of schema objects.
 - Data compare loads source and target table rows into keyed dictionaries, so
   memory use is proportional to compared table size.
+- Script capture additionally retains the complete SQL text; it does not retain
+  an unlimited row preview or provide bounded-memory comparison.
 - Drift reports pay schema compare cost plus the cost of each requested data
   table comparison.
 - Table archives are read from disk through the existing import/export archive
@@ -222,8 +251,9 @@ This project is intentionally UI- and transport-neutral.
 - No automatic deployment orchestration lives in this project.
 - No append or merge target abstraction is exposed for table archives.
 - Data compare is table-at-a-time.
-- Data sync script generation is preview-oriented and does not rewrite complex
-  schema dependencies.
+- Data sync scripts cover all detected differences in the compared table and
+  require review before execution. They do not rewrite complex schema dependencies
+  or add transaction/concurrency guarantees.
 - Procedure script-out is metadata comments until executable procedure DDL is
   available.
 

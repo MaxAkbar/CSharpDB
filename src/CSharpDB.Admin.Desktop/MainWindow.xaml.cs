@@ -118,6 +118,25 @@ public partial class MainWindow : Window
             if (!IsCurrentAdminSource(e.Source))
                 return;
 
+            using var message = JsonDocument.Parse(e.WebMessageAsJson);
+            var root = message.RootElement;
+            if (root.TryGetProperty("type", out var kind) && kind.GetString() == "sql-workspace")
+            {
+                var requestId = root.GetProperty("requestId").GetString();
+                object response;
+                try
+                {
+                    var result = DesktopSqlWorkspace.Change(root);
+                    response = new { type = "sql-workspace-result", requestId, result };
+                }
+                catch (Exception ex)
+                {
+                    response = new { type = "sql-workspace-result", requestId, error = ex.Message };
+                }
+                Browser.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(response));
+                return;
+            }
+
             DesktopDialogRequest? request = ParseDialogRequest(e.WebMessageAsJson);
             if (request is null)
                 return;
@@ -142,6 +161,7 @@ public partial class MainWindow : Window
             DialogOutcome outcome = request.Dialog switch
             {
                 "open-database" => await OpenDatabaseAsync(showErrors: true),
+                "project-folder" => await OpenProjectFolderAsync(),
                 "open-file" => ShowPathDialog(() => ShowOpenFileDialog(request.Options)),
                 "save-file" => ShowPathDialog(() => ShowSaveFileDialog(request.Options)),
                 "open-folder" => ShowPathDialog(() => ShowOpenFolderDialog(request.Options)),
@@ -158,6 +178,21 @@ public partial class MainWindow : Window
         {
             PostDialogResponse(request.RequestId, DialogOutcome.Failed(ex.Message));
         }
+    }
+
+    private async Task<DialogOutcome> OpenProjectFolderAsync()
+    {
+        var folder = ShowPathDialog(() => ShowOpenFolderDialog(null));
+        if (folder.Path is null || _adminHostSession is not { } session) return folder;
+        using var http = new HttpClient { BaseAddress = session.BaseUri };
+        using var request = new HttpRequestMessage(HttpMethod.Post, "_desktop/project-folder")
+        {
+            Content = JsonContent.Create(new { databasePath = folder.Path })
+        };
+        request.Headers.Add("X-CSharpDB-Desktop-Shell-Token", session.DesktopShellToken);
+        using var response = await http.SendAsync(request, _shutdown.Token);
+        response.EnsureSuccessStatusCode();
+        return DialogOutcome.Completed(await response.Content.ReadAsStringAsync(_shutdown.Token));
     }
 
     private async Task<DialogOutcome> OpenDatabaseAsync(bool showErrors)

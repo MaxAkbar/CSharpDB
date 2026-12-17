@@ -15,13 +15,17 @@ database objects.
 - collection browsing with paged JSON document inspection, create, update,
   delete, and exact-key lookup
 - table designer for creating tables
-- SQL query tabs with paged results and guided SQL completions
+- [SQL Editor](../../www/docs/admin-ui.html#query-editor) with paged results, guided completions,
+  searchable history, personal snippets, rename previews, and captured-result comparison.
+  Studio also ships an [offline Query Editor guide](wwwroot/help/data-and-schema.html#query-editor).
 - procedure editor and execution surface
 - [Test Data Generator](https://csharpdb.com/docs/test-data-generator.html) for table/count selection,
   realistic fields, distributions, repeatable profiles, relationship-aware previews,
   and transactional appends through direct database connections
 - Database Documenter for a searchable data
   dictionary, shared descriptions, and offline HTML/Markdown exports
+- [Data Profiler](https://csharpdb.com/docs/data-profiler.html) for read-only column statistics, common-value distributions,
+  nulls, repeated values, numeric ranges, text/blob lengths, and JSON export
 - [SQL Search & Dependencies](../../www/docs/sql-search-and-dependencies.html) for definition search,
   Uses/Used by evidence, an interactive dependency graph, and advisory column-impact assessment
 - an Observability workspace for bounded live runtime, query, session,
@@ -32,8 +36,13 @@ database objects.
   related object options, direct table script-out actions from selected tables,
   script preview, and confirmation-gated script apply to writable database
   targets
+- complete single-table data synchronization scripts in Compare / Deploy and
+  data drift workflows, with independently bounded row previews and full
+  insert/update/delete totals in the apply confirmation
 - ETL pipeline designer, JSON package editor, stored pipeline catalog, and run
   history views
+- [Jobs & Scheduling](https://csharpdb.com/docs/jobs-and-scheduling.html) for saved SQL, pipelines, and
+  backups, with host activation, schedule previews, cancellation, and durable history
 - form designer and data-entry tabs from `CSharpDB.Admin.Forms`
 - report designer and preview tabs from `CSharpDB.Admin.Reports`
 

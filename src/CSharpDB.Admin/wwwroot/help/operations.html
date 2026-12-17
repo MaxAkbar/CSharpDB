@@ -39,6 +39,10 @@
                     <li>The tab labels unsupported, denied, unavailable, stale, and truncated data instead of substituting zeroes.</li>
                 </ul>
 
+                <h2 id="jobs-and-scheduling">Jobs &amp; Scheduling</h2>
+                <p>Open <strong>Tools → Jobs &amp; Scheduling</strong> and select <strong>New job</strong>. Choose a saved query, stored pipeline, or backup directory on the execution host. Set the schedule and time zone, select <strong>Validate &amp; preview</strong> to check the next run times, then choose <strong>Save job</strong>.</p>
+                <p>New jobs start disabled. Select <strong>Activate on this host</strong> for the database, then <strong>Enable</strong> the job. Local execution requires Studio to keep that database open. A daemon can continue running jobs after you disconnect. Use <strong>Run history → Details</strong> to check the outcome. Inspect any partial effects of an interrupted run before choosing <strong>Rerun latest</strong>.</p>
+
                 <h2>Storage Inspector</h2>
                 <p>The Storage tab opens with saved database-header properties and database/WAL file sizes, without scanning pages or WAL frames. These values describe the persisted file and may not yet include committed WAL changes. Select <strong>Analyze storage</strong> to scan the committed database view for page distribution, free space, fragmentation, and index integrity, and validate the WAL. Properties stay visible during analysis; you can cancel it or close the tab. <strong>Refresh</strong> reloads file properties and clears previous analysis results. Panels marked <strong>Not analyzed</strong> have not been checked. Paths refer to the connected host. Use Observability for live runtime status.</p>
                 <div class="screen">
@@ -87,6 +91,13 @@
                     <li>Use backups before large schema, import, restore, or maintenance operations.</li>
                 </ul>
 
+                <h2 id="database-projects">Database Projects</h2>
+                <ol>
+                    <li>Open Tools → Database Projects. Choose an administrator-configured checkout and environment. Desktop Studio also lets you open a local folder or clone into an empty folder, switch branches, review changes, stage, commit and push.</li>
+                    <li>For a fresh database, choose Plan deployment. For a matching existing database, first capture, verify and commit its baseline, then choose Preview baseline adoption. Review the revision, pending SQL, drift and prechecks before applying or adopting.</li>
+                    <li>To promote, keep the same commit checked out and plan again for the next environment. Each target has an independent history.</li>
+                    <li>If drift or a precheck blocks deployment, resolve the finding and review a new plan. After interruption, open History and check which migrations committed before retrying. Select a run to export its JSON or HTML report.</li>
+                </ol>
                 <div class="next">
                     <a class="button" href="forms-and-reports.html">Back: Forms and reports</a>
                     <a class="button primary" href="shortcuts.html">Next: Shortcuts</a>

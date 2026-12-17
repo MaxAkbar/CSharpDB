@@ -7,7 +7,7 @@ using ObservabilityTransport = CSharpDB.Observability.CSharpDbTransport;
 
 namespace CSharpDB.Client;
 
-public sealed class CSharpDbClient :
+public sealed partial class CSharpDbClient :
     ICSharpDbDefinitionCatalogReader,
     ICSharpDbClient,
     ICSharpDbObservabilityClient,

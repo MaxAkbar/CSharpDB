@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\CSharpDB.Client\CSharpDB.Client.csproj" />
+    <PackageReference Include="Cronos" Version="0.13.0" />
+  </ItemGroup>
+</Project>

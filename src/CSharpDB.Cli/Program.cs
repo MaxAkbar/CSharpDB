@@ -9,7 +9,7 @@ CliConsole.ConfigureTerminal();
 var stdout = CliConsole.Create(Console.Out, interactive: true);
 var stderr = CliConsole.Create(Console.Error);
 
-if (args.Length > 0 && MigrationCommandRunner.IsKnownCommand(args[0]))
+if (args.Length > 0 && (MigrationCommandRunner.IsKnownCommand(args[0]) || args[0] is "project" or "deploy"))
 {
     using var cancellation = new CancellationTokenSource();
     ConsoleCancelEventHandler cancelHandler = (_, eventArgs) =>
@@ -23,6 +23,8 @@ if (args.Length > 0 && MigrationCommandRunner.IsKnownCommand(args[0]))
     Console.CancelKeyPress += cancelHandler;
     try
     {
+        if (args[0] is "project" or "deploy")
+            return await DatabaseProjectCommands.Run(args, Console.Out, Console.Error, cancellation.Token);
         return await MigrationCommandRunner.RunAsync(
             args,
             Console.Out,

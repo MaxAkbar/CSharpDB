@@ -392,6 +392,7 @@ public sealed partial class QueryPlanner
         new ColumnDefinition { Name = "ordinal_position", Type = DbType.Integer, Nullable = false },
         new ColumnDefinition { Name = "is_unique", Type = DbType.Integer, Nullable = false },
         new ColumnDefinition { Name = "collation", Type = DbType.Text, Nullable = true },
+        new ColumnDefinition { Name = "index_kind", Type = DbType.Text, Nullable = false },
     ];
 
     private static readonly ColumnDefinition[] SystemForeignKeysColumns =
@@ -21979,6 +21980,7 @@ public sealed partial class QueryPlanner
                     DbValue.FromInteger(i + 1),
                     DbValue.FromInteger(index.IsUnique ? 1 : 0),
                     collation is null ? DbValue.Null : DbValue.FromText(collation),
+                    DbValue.FromText(index.Kind.ToString()),
                 ]);
             }
         }

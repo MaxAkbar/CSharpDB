@@ -1,0 +1,207 @@
+@using CSharpDB.Client.Jobs
+@using CSharpDB.Client.Pipelines
+@using System.Globalization
+@inject ICSharpDbJobsClient Jobs
+@inject DatabaseClientHolder DbHolder
+@implements IAsyncDisposable
+
+<div class="jobs-workspace">
+    <header><div><h1>Jobs &amp; Scheduling</h1><p>Run saved SQL, stored pipelines, and database backups on a schedule.</p></div>
+        <button class="toolbar-btn" disabled="@_busy" @onclick="RefreshAsync">Refresh</button>
+        <button class="toolbar-btn primary" disabled="@(_busy || !_status.Supported)" @onclick="() => Edit(new())">New job</button>
+    </header>
+    @if (_error is not null) { <div role="alert" class="jobs-error">@_error</div> }
+    @if (_message is not null) { <div role="status" class="jobs-notice">@_message</div> }
+    <section class="jobs-status">
+        <strong>@(_status.Supported ? (_status.Ready ? (_status.Activated ? "Active" : "Inactive") : "Not ready") : "Unavailable")</strong>
+        <span>Host: @_status.Host</span><span>Queued: @_status.QueueDepth</span><span>Last dispatch: @Time(_status.LastDispatchUtc)</span>
+        @if (_status.Supported)
+        { <button class="toolbar-btn" disabled="@_busy" @onclick="ToggleActivation">@(_status.Activated ? "Deactivate host" : "Activate on this host")</button> }
+        <p>@_status.Message</p>
+        @if (_status.LastError is not null) { <p class="jobs-error">@_status.LastError</p> }
+        <p>Local jobs run while the Studio host is running on this database. Switching databases or closing the desktop app stops local execution; closing a browser tab does not. Remote jobs run on the daemon. Paths refer to the execution host.</p>
+    </section>
+    @if (_status.Supported)
+    {
+        <section aria-label="Jobs">
+            <label class="inline"><input type="checkbox" @bind="_includeArchived" @bind:after="RefreshAsync" /> Show archived jobs</label>
+            <div class="table-scroll"><table><thead><tr><th>Name / type</th><th>Status</th><th>Schedule</th><th>Next run</th><th>Last outcome</th><th>Actions</th></tr></thead><tbody>
+                @foreach (var job in _jobs)
+                {
+                    <tr><td><button class="job-link" @onclick="() => Select(job)">@job.Name</button><small>@job.Kind · @_status.Host</small></td>
+                        <td>@(job.Archived ? "Archived" : job.Enabled ? "Enabled" : "Disabled")</td>
+                        <td>@Describe(job.Schedule)<small>@job.Schedule.TimeZoneId</small></td><td>@Time(job.NextRunUtc)</td>
+                        <td>@(_lastRuns.GetValueOrDefault(job.Id)?.Status.ToString() ?? "Never run")</td>
+                        <td class="actions">
+                            @if (!job.Archived)
+                            {
+                                <button class="toolbar-btn" disabled="@_busy" @onclick="() => Edit(job)">Edit</button>
+                                <button class="toolbar-btn" disabled="@_busy" @onclick="() => ToggleJob(job)">@(job.Enabled ? "Disable" : "Enable")</button>
+                                <button class="toolbar-btn" disabled="@(_busy || !_status.Activated || !_status.Ready)" @onclick="() => RunNow(job)">Run now</button>
+                                <button class="toolbar-btn" disabled="@_busy" @onclick="() => Archive(job)">Archive</button>
+                            }
+                        </td></tr>
+                }
+                @if (_jobs.Count == 0) { <tr><td colspan="6">No jobs yet. Create a disabled job, preview its schedule, then enable it.</td></tr> }
+            </tbody></table></div>
+        </section>
+        @if (_draft is not null)
+        {
+            <section class="job-editor" aria-label="Job editor">
+                <h2>@(_draft.Id.Length == 0 ? "New job" : "Edit job")</h2>
+                <fieldset disabled="@_busy"><div class="job-fields">
+                    <label>Name<input @bind="Name" /></label>
+                    <label>Action<select @bind="Kind"><option value="Sql">Saved SQL</option><option value="Pipeline">Stored pipeline</option><option value="Backup">Database backup</option></select></label>
+                    @if (Kind == JobKind.Backup)
+                    { <label class="wide">Backup directory on @_status.Host<input @bind="BackupDirectory" placeholder="Existing absolute host directory" /></label> }
+                    else
+                    { <label class="wide">@(Kind == JobKind.Sql ? "Saved query" : "Stored pipeline")<select @bind="SourceName"><option value="">Choose a saved definition</option>
+                        @foreach (var source in Kind == JobKind.Sql ? _queries : _pipelines) { <option value="@source">@source</option> }
+                    </select></label> }
+                    <label>Schedule<select @bind="ScheduleKind">@foreach (var kind in Enum.GetValues<JobScheduleKind>()) { <option value="@kind">@kind</option> }</select></label>
+                    <label>Time zone<select @bind="Zone">@foreach (var zone in TimeZoneInfo.GetSystemTimeZones()) { <option value="@zone.Id">@zone.Id</option> }</select></label>
+                    @if (ScheduleKind is JobScheduleKind.Once or JobScheduleKind.Interval)
+                    { <label>Start (UTC)<input type="datetime-local" @bind="_anchor" /></label> }
+                    @if (ScheduleKind == JobScheduleKind.Interval)
+                    { <label>Interval (minutes)<input type="number" min="1" @bind="Interval" /></label> }
+                    @if (ScheduleKind is JobScheduleKind.Daily or JobScheduleKind.Weekly)
+                    { <label>Hour (0–23)<input type="number" min="0" max="23" @bind="Hour" /></label><label>Minute<input type="number" min="0" max="59" @bind="Minute" /></label> }
+                    @if (ScheduleKind == JobScheduleKind.Weekly)
+                    { <div class="wide weekdays">@foreach (var day in Enum.GetValues<DayOfWeek>()) { <label class="inline"><input type="checkbox" checked="@_days.Contains(day)" @onchange="e => SetDay(day, (bool)e.Value!)" />@day</label> }</div> }
+                    @if (ScheduleKind == JobScheduleKind.Cron)
+                    { <label class="wide">Cron<input @bind="Cron" placeholder="minute hour day month weekday" /><small>Five fields, minimum one minute. Day-of-month and weekday both must match. No seconds, macros, or H jitter.</small></label> }
+                    <label>Missed runs<select @bind="Misfire"><option value="Skip">Skip</option><option value="CatchUpOnce">Catch up once (latest only)</option></select></label>
+                    <label>Timeout (minutes)<input type="number" min="1" max="10080" @bind="Timeout" /></label>
+                </div></fieldset>
+                <p>Each run resolves the latest saved definition. Run history freezes the source and settings used. Reruns use the latest definition. SQL and pipelines retain their existing transaction behavior; cancellation or failure can leave partial effects.</p>
+                <p>Daily schedules shift forward through a spring clock gap and run once through a fall clock repeat. Interval cron may run in both repeated offsets. Fixed intervals use elapsed UTC time.</p>
+                <div class="actions"><button class="toolbar-btn" disabled="@_busy" @onclick="Preview">Validate &amp; preview</button><button class="toolbar-btn primary" disabled="@_busy" @onclick="Save">Save job</button><button class="toolbar-btn" disabled="@_busy" @onclick="() => _draft = null">Close editor</button></div>
+                @if (_validation is { } validation)
+                {
+                    @foreach (var error in validation.Errors) { <p class="jobs-error">@error</p> }
+                    <h3>Next occurrences (UTC)</h3><ol>@foreach (var occurrence in validation.NextOccurrences) { <li>@Time(occurrence)</li> }</ol>
+                    @if (validation.NextOccurrences.Count == 0) { <p>No future occurrence.</p> }
+                }
+            </section>
+        }
+        <section aria-label="Run history">
+            <div class="history-heading"><h2>Run history</h2><select aria-label="History job" @bind="_historyJob" @bind:after="ResetHistory"><option value="">All jobs</option>@foreach (var job in _jobs) { <option value="@job.Id">@job.Name</option> }</select></div>
+            <div class="table-scroll"><table><thead><tr><th>Job</th><th>Due (UTC)</th><th>Outcome</th><th>Rows read / affected</th><th>Actions</th></tr></thead><tbody>
+                @foreach (var run in _history.Items)
+                { <tr><td>@run.JobName<small>@(run.Manual ? "Manual" : "Scheduled") · @run.Host</small></td><td>@Time(run.ScheduledUtc)</td><td>@run.Status</td><td>@run.RowsRead / @run.RowsAffected</td><td class="actions"><button class="toolbar-btn" @onclick="() => _detail = run">Details</button>
+                    @if (run.Status is JobRunStatus.Queued or JobRunStatus.Running) { <button class="toolbar-btn" disabled="@_busy" @onclick="() => Cancel(run)">Cancel</button> }
+                    else if (_jobs.Any(j => j.Id == run.JobId && !j.Archived)) { <button class="toolbar-btn" disabled="@(_busy || !_status.Activated)" @onclick="() => Rerun(run)">Rerun latest</button> }
+                </td></tr> }
+            </tbody></table></div>
+            <div class="actions"><button class="toolbar-btn" disabled="@(_busy || _offset == 0)" @onclick="Previous">Previous</button><span>@(_history.Total == 0 ? 0 : _offset + 1)–@Math.Min(_offset + 25, _history.Total) of @_history.Total</span><button class="toolbar-btn" disabled="@(_busy || _offset + 25 >= _history.Total)" @onclick="Next">Next</button></div>
+            <p>Completed history is retained for 90 days, up to 1,000 runs per job. Backup files are never automatically deleted. Interrupted runs are never automatically replayed.</p>
+        </section>
+        @if (_detail is { } detail)
+        {
+            <section aria-label="Run details"><h2>Run details</h2><p>@detail.Id · @detail.Status</p><p>@detail.Message</p>
+                <p>Started: @Time(detail.StartedUtc) · Completed: @Time(detail.CompletedUtc) · Missed through: @Time(detail.MissedThroughUtc)</p>
+                <p>Pipeline run: @(detail.PipelineRunId ?? "—") · Source revision: @(detail.SourceRevision?.ToString() ?? "—") · Rejected rows: @detail.RowsRejected</p>
+                <p>Backup: @(detail.BackupPath ?? "—")<br />Manifest: @(detail.ManifestPath ?? "—")</p>
+                <p>Source SHA256: @(detail.SourceSha256 ?? "—")</p>
+                <details><summary>Executed source and settings</summary><pre>@detail.SourceSnapshot</pre><pre>@System.Text.Json.JsonSerializer.Serialize(detail.Definition, new System.Text.Json.JsonSerializerOptions { WriteIndented = true })</pre></details>
+                <button class="toolbar-btn" @onclick="() => _detail = null">Close details</button>
+            </section>
+        }
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public TabDescriptor Tab { get; set; } = null!;
+    private JobsStatus _status = new();
+    private IReadOnlyList<JobDefinition> _jobs = [];
+    private Dictionary<string, JobRun> _lastRuns = [];
+    private JobRunPage _history = new([], 0, 0);
+    private JobDefinition? _draft;
+    private JobValidation? _validation;
+    private JobRun? _detail;
+    private string[] _queries = [], _pipelines = [];
+    private HashSet<DayOfWeek> _days = [];
+    private DateTime _anchor;
+    private string _historyJob = "";
+    private int _offset, _generation;
+    private bool _busy, _includeArchived, _disposed;
+    private string? _error, _message;
+    private object? _request;
+    private readonly CancellationTokenSource _stop = new();
+    private Task? _poll;
+    private string Name { get => _draft!.Name; set => _draft = _draft! with { Name = value }; }
+    private JobKind Kind { get => _draft!.Kind; set => _draft = _draft! with { Kind = value, SourceName = "" }; }
+    private string SourceName { get => _draft!.SourceName; set => _draft = _draft! with { SourceName = value }; }
+    private string BackupDirectory { get => _draft!.BackupDirectory; set => _draft = _draft! with { BackupDirectory = value }; }
+    private JobScheduleKind ScheduleKind { get => _draft!.Schedule.Kind; set => Schedule(s => s with { Kind = value }); }
+    private string Zone { get => _draft!.Schedule.TimeZoneId; set => Schedule(s => s with { TimeZoneId = value }); }
+    private int Interval { get => _draft!.Schedule.IntervalMinutes; set => Schedule(s => s with { IntervalMinutes = value }); }
+    private int Hour { get => _draft!.Schedule.Hour; set => Schedule(s => s with { Hour = value }); }
+    private int Minute { get => _draft!.Schedule.Minute; set => Schedule(s => s with { Minute = value }); }
+    private string Cron { get => _draft!.Schedule.Cron; set => Schedule(s => s with { Cron = value }); }
+    private JobMisfirePolicy Misfire { get => _draft!.MisfirePolicy; set => _draft = _draft! with { MisfirePolicy = value }; }
+    private int Timeout { get => _draft!.TimeoutMinutes; set => _draft = _draft! with { TimeoutMinutes = value }; }
+    private void Schedule(Func<JobSchedule, JobSchedule> change) { _draft = _draft! with { Schedule = change(_draft!.Schedule) }; _validation = null; }
+    private void SetDay(DayOfWeek day, bool selected) { if (selected) _days.Add(day); else _days.Remove(day); _validation = null; }
+    private JobDefinition Draft() => _draft! with { Schedule = _draft!.Schedule with { AnchorUtc = new DateTimeOffset(DateTime.SpecifyKind(_anchor, DateTimeKind.Utc)), Weekdays = _days.ToArray() } };
+    private static string Time(DateTimeOffset? time) => time?.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture) ?? "—";
+    private static string Describe(JobSchedule s) => s.Kind switch { JobScheduleKind.Interval => $"Every {s.IntervalMinutes} minutes", JobScheduleKind.Cron => s.Cron, JobScheduleKind.Once => "Once", JobScheduleKind.Weekly => $"{string.Join(", ", s.Weekdays)} {s.Hour:00}:{s.Minute:00}", _ => $"Daily {s.Hour:00}:{s.Minute:00}" };
+    protected override async Task OnInitializedAsync() { DbHolder.DatabaseChanged += DatabaseChanged; await RefreshAsync(); _poll = Poll(); }
+    protected override void OnParametersSet()
+    {
+        if (Tab.State.TryGetValue("JobRequest", out var request) && !ReferenceEquals(request, _request))
+        { _request = request; if (Tab.State.GetValueOrDefault("JobDraft") is JobDefinition draft) Edit(draft); }
+    }
+    private void Edit(JobDefinition job) { _draft = job; _days = job.Schedule.Weekdays.ToHashSet(); _anchor = job.Schedule.AnchorUtc.UtcDateTime; _validation = null; _message = null; }
+    private async Task Action(Func<Task> action)
+    {
+        if (_busy || _disposed) return;
+        _busy = true; _error = null; _message = null;
+        try { await action(); }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+    private Task RefreshAsync() => Action(RefreshCore);
+    private async Task RefreshCore()
+    {
+        int generation = _generation;
+        var status = await Jobs.GetJobsStatusAsync(_stop.Token);
+        if (generation != _generation) return;
+        _status = status;
+        if (!status.Supported) return;
+        var jobs = await Jobs.ListJobsAsync(_includeArchived, _stop.Token);
+        var history = await Jobs.GetJobRunsAsync(string.IsNullOrEmpty(_historyJob) ? null : _historyJob, _offset, 25, _stop.Token);
+        var last = new Dictionary<string, JobRun>();
+        foreach (var job in jobs) { var run = (await Jobs.GetJobRunsAsync(job.Id, 0, 1, _stop.Token)).Items.FirstOrDefault(); if (run is not null) last[job.Id] = run; }
+        await using var lease = DbHolder.CaptureClient();
+        var queries = (await lease.Client.GetSavedQueriesAsync(_stop.Token)).Select(q => q.Name).ToArray();
+        var pipelines = (await new CSharpDbPipelineCatalogClient(lease.Client).ListPipelinesAsync(1000, _stop.Token)).Select(p => p.Name).ToArray();
+        if (generation != _generation || !lease.IsCurrent) return;
+        _jobs = jobs; _history = history; _lastRuns = last; _queries = queries; _pipelines = pipelines;
+        if (_detail is not null) _detail = history.Items.FirstOrDefault(r => r.Id == _detail.Id) ?? _detail;
+    }
+    private Task ToggleActivation() => Action(async () => { await Jobs.SetJobsActivationAsync(!_status.Activated, _stop.Token); await RefreshCore(); });
+    private Task ToggleJob(JobDefinition job) => Action(async () => { await Jobs.SetJobEnabledAsync(job.Id, !job.Enabled, _stop.Token); await RefreshCore(); });
+    private Task Archive(JobDefinition job) => Action(async () => { await Jobs.ArchiveJobAsync(job.Id, _stop.Token); if (_draft?.Id == job.Id) _draft = null; await RefreshCore(); });
+    private Task RunNow(JobDefinition job) => Action(async () => { await Jobs.RunJobNowAsync(job.Id, Guid.NewGuid().ToString("N"), _stop.Token); await RefreshCore(); _message = "Run queued. The scheduler checks every 15 seconds."; });
+    private Task Rerun(JobRun run) => RunNow(_jobs.Single(j => j.Id == run.JobId));
+    private Task Cancel(JobRun run) => Action(async () => { await Jobs.CancelJobRunAsync(run.Id, _stop.Token); await RefreshCore(); _message = "Cancellation requested. The execution slot remains occupied until the action stops."; });
+    private Task Preview() => Action(async () => _validation = await Jobs.ValidateJobAsync(Draft(), _stop.Token));
+    private Task Save() => Action(async () => { var saved = await Jobs.SaveJobAsync(Draft(), _stop.Token); Edit(saved); await RefreshCore(); _message = saved.Enabled ? "Job saved." : "Job saved disabled. Enable it when ready."; });
+    private async Task Select(JobDefinition job) { _historyJob = job.Id; await ResetHistory(); }
+    private Task ResetHistory() { _offset = 0; return RefreshAsync(); }
+    private Task Previous() { _offset = Math.Max(0, _offset - 25); return RefreshAsync(); }
+    private Task Next() { _offset += 25; return RefreshAsync(); }
+    private void DatabaseChanged()
+    {
+        Interlocked.Increment(ref _generation);
+        _ = InvokeAsync(async () => { _jobs = []; _history = new([], 0, 0); _draft = null; _detail = null; _historyJob = ""; _offset = 0; await RefreshAsync(); StateHasChanged(); });
+    }
+    private async Task Poll()
+    {
+        try { while (!_stop.IsCancellationRequested) { await Task.Delay(TimeSpan.FromSeconds(5), _stop.Token); await InvokeAsync(async () => { await RefreshAsync(); StateHasChanged(); }); } }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+    }
+    public async ValueTask DisposeAsync() { _disposed = true; DbHolder.DatabaseChanged -= DatabaseChanged; _stop.Cancel(); if (_poll is not null) await _poll; _stop.Dispose(); }
+}

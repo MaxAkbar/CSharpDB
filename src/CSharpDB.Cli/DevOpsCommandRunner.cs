@@ -221,12 +221,14 @@ internal static class DevOpsCommandRunner
             {
                 TableName = tableName,
                 KeyColumns = keyColumns,
-                MaxPreviewRows = maxPreviewRows ?? (scriptOut is null ? 100 : int.MaxValue),
+                MaxPreviewRows = maxPreviewRows ?? 100,
+                IncludeSyncScript = scriptOut is not null,
             },
             ct);
 
         if (scriptOut is not null)
         {
+            ct.ThrowIfCancellationRequested();
             WriteFileEnsuringDirectory(scriptOut, service.RenderSyncScript(report));
         }
 
@@ -238,7 +240,7 @@ internal static class DevOpsCommandRunner
         {
             WriteDataCompareSummary(report, output);
             if (scriptOut is not null)
-                await output.WriteLineAsync($"Data sync preview written to {scriptOut}");
+                await output.WriteLineAsync($"Complete data sync script written to {scriptOut}. Review before executing.");
         }
 
         return InspectorCommandRunner.ExitOk;
@@ -417,6 +419,7 @@ internal static class DevOpsCommandRunner
         summary.AddRow(new Markup("[bold]Key:[/]"), new Markup(CliConsole.Escape(string.Join(", ", report.KeyColumns))));
         summary.AddRow(new Markup("[bold]Rows:[/]"), new Markup(CliConsole.Escape($"source={report.Summary.SourceRowCount}, target={report.Summary.TargetRowCount}")));
         summary.AddRow(new Markup("[bold]Differences:[/]"), new Markup(CliConsole.Escape($"sourceOnly={report.Summary.SourceOnlyRows}, targetOnly={report.Summary.TargetOnlyRows}, changed={report.Summary.ChangedRows}")));
+        summary.AddRow(new Markup("[bold]Preview:[/]"), new Markup(CliConsole.Escape($"Showing {report.Rows.Count} of {(long)report.Summary.SourceOnlyRows + report.Summary.TargetOnlyRows + report.Summary.ChangedRows + report.Summary.UnmatchedRows} differences")));
         console.Write(summary);
 
         if (!report.Summary.HasDifferences)

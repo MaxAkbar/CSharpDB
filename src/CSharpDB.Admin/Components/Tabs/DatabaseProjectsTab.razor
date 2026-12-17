@@ -1,0 +1,224 @@
+@using CSharpDB.DevOps.Projects
+@using System.Text
+@using System.Text.Json
+@implements IDisposable
+@inject IConfiguration Config
+@inject DesktopProjectFolders Folders
+@inject DatabaseClientHolder Holder
+@inject IJSRuntime JS
+
+<section class="project-workspace">
+    <h1>Database Projects</h1>
+    @if (_handle is null && _draft.Length > 0)
+    {
+        <details open><summary>Migration SQL from Compare / Deploy</summary>
+            <p>Save this draft in your project checkout and resolve the commented operations before deployment.</p>
+            <textarea aria-label="Migration SQL" rows="8" readonly>@_draft</textarea>
+        </details>
+    }
+    @if (_error is not null) { <p role="alert">@_error</p> }
+    <fieldset disabled="@_busy">
+        <legend>Checkout</legend>
+        <label>Configured project
+            <select aria-label="Configured project" @bind="_configured" @bind:after="ConfiguredChanged">
+                <option value="">Choose project</option>
+                @foreach (var item in Config.GetSection("DatabaseProjects:Checkouts").GetChildren()) { <option>@item.Key</option> }
+            </select>
+        </label>
+        @if (Desktop)
+        {
+            <button class="toolbar-btn" @onclick="Pick">Open local folder</button>
+        }
+        @if (!string.IsNullOrEmpty(Root))
+        {
+            <strong>@Path.GetFileName(Root)</strong>
+            <button class="toolbar-btn" @onclick="() => Work(Load)">Reload project</button>
+        }
+    </fieldset>
+    @if (_handle is not null)
+    {
+        <fieldset disabled="@_busy">
+            <legend>Git</legend>
+            <label>Remote URL or local repository <input @bind="_remote" /></label>
+            <button class="toolbar-btn" @onclick='() => Git("clone", _remote)'>Clone here</button>
+            <label>Branch <input @bind="_branch" /></label>
+            <button class="toolbar-btn" @onclick='() => Git("branch", _branch)'>Create branch</button>
+            <button class="toolbar-btn" @onclick='() => Git("switch", _branch)'>Switch branch</button>
+            <button class="toolbar-btn" @onclick='() => Git("status", "")'>Status</button>
+            <button class="toolbar-btn" @onclick='() => Git("diff", "")'>Review diff</button>
+            <label>Project file
+                <select aria-label="Project file" @bind="_stage"><option value="">Select file</option>
+                @foreach (var f in _stageFiles) { <option>@f</option> }
+                </select>
+            </label>
+            <button class="toolbar-btn" @onclick='() => Git("stage", _stage)'>Stage file</button>
+            <label>Commit message <input @bind="_message" /></label>
+            <button class="toolbar-btn" @onclick='() => Git("commit", _message)'>Commit staged changes</button>
+            <button class="toolbar-btn" @onclick='() => Git("pull", "")'>Pull fast-forward</button>
+            <button class="toolbar-btn" @onclick='() => Git("push", "")'>Push branch</button>
+            @if (_gitOutput.Length > 0) { <pre>@_gitOutput</pre> }
+        </fieldset>
+        @if (_project is null)
+        {
+            <fieldset disabled="@_busy"><legend>Initialize project</legend>
+                <label>Environment names <input @bind="_envs" /></label>
+                <button class="toolbar-btn" @onclick="Init">Create project</button>
+            </fieldset>
+        }
+    }
+    @if (_project is not null)
+    {
+        <fieldset disabled="@_busy">
+            <legend>Deployment</legend>
+            <p>Project @_project.Manifest.ProjectId · Revision @(_revision?.Commit is { Length: > 0 } commit ? commit : "uncommitted") · @(_revision?.Clean == true ? "clean" : "local changes")</p>
+            <label>Environment
+                <select aria-label="Environment" @bind="_environment" @bind:after="Invalidate">
+                    @foreach (var env in _project.Manifest.Environments) { <option>@env</option> }
+                </select>
+            </label>
+            <p>Target @TargetDescription</p>
+            @if (_handle is not null)
+            {
+                <button class="toolbar-btn" @onclick="Baseline">Capture baseline</button>
+                <details open="@(_draft.Length > 0)"><summary>Migration draft</summary>
+                    <label>Migration filename <input placeholder="001-create-orders.sql" @bind="_filename" /></label>
+                    <label>SQL <textarea rows="8" @bind="_draft"></textarea></label>
+                    <button class="toolbar-btn" @onclick="SaveDraft">Save new migration</button>
+                </details>
+            }
+            <button class="toolbar-btn" @onclick="() => Plan(false)">Plan deployment</button>
+            <button class="toolbar-btn" @onclick="() => Plan(true)">Preview baseline adoption</button>
+            <button class="toolbar-btn" @onclick="LoadHistory">History</button>
+            @if (_plan is { } plan)
+            {
+                <h3>Review @plan.Environment</h3>
+                <p>@plan.TargetLabel · @plan.Applied.Length recorded · @plan.Pending.Length pending</p>
+                @foreach (var item in plan.Applied) { <div>Applied @item.File</div> }
+                @foreach (var item in plan.Pending)
+                {
+                    <details><summary>@item.File</summary><pre>@SqlFor(item.Id)</pre></details>
+                }
+                @foreach (var detail in plan.Changes) { <div>@detail</div> }
+                @foreach (var check in plan.Checks) { <div>@check.File · line @check.Line · @check.Outcome</div> }
+                @foreach (var blocker in plan.Blockers) { <p role="alert">@blocker</p> }
+                @if (plan.Destructive) { <label><input type="checkbox" @bind="_ack" /> I reviewed the destructive operations</label> }
+                <button class="toolbar-btn primary" disabled="@(plan.Blockers.Length != 0 || !plan.Clean || (plan.Destructive && !_ack))"
+                        @onclick="Apply">@(plan.Adopt ? "Adopt baseline" : "Apply reviewed plan")</button>
+            }
+        </fieldset>
+        @if (_history is not null)
+        {
+            <h3>Deployment history</h3>
+            @if (_history.Length == 0) { <p>No recorded deployments in this environment.</p> }
+            @foreach (var item in _history)
+            {
+                <button class="toolbar-btn" @onclick="() => _run = item">@item.Started.ToLocalTime() · @item.Outcome · @item.Id</button>
+            }
+        }
+        @if (_run is { } run)
+        {
+            <h3>@run.Outcome</h3><p>@run.Error</p><p>@run.Applied.Length migrations committed · @run.Id</p>
+            <button class="toolbar-btn" @onclick="() => Export(false)">Export JSON</button>
+            <button class="toolbar-btn" @onclick="() => Export(true)">Export HTML</button>
+        }
+    }
+</section>
+
+@code {
+    [Parameter] public TabDescriptor? Tab { get; set; }
+    private readonly CancellationTokenSource _life = new();
+    private bool Desktop => Config.GetValue<bool>("CSharpDB:DesktopShell");
+    private string? _handle;
+    private string _configured = "", _environment = "", _envs = "dev,staging", _draft = "", _filename = "", _remote = "", _branch = "", _stage = "", _message = "", _gitOutput = "";
+    private bool _busy, _ack;
+    private string? _error;
+    private DatabaseProject? _project;
+    private ProjectRevision? _revision;
+    private DeploymentPlan? _plan;
+    private DeploymentRun? _run;
+    private DeploymentRun[]? _history;
+    private string? Root => _handle is null ? Config.GetSection("DatabaseProjects:Checkouts").GetChildren()
+        .FirstOrDefault(c => c.Key == _configured)?.Value : Folders.Resolve(_handle);
+    private string[] _stageFiles = [];
+    private IConfigurationSection Settings => Config.GetSection("DatabaseProjects:Environments").GetSection(_environment);
+    private string TargetDescription => Settings["Label"] ?? Settings["Address"] switch
+    { null => "Unconfigured", _ => $"{_environment} ({Settings["Transport"] ?? "direct"})" };
+    protected override void OnParametersSet()
+    {
+        if (Tab?.State.Remove("MigrationDraft", out var draft) == true && draft is string sql) _draft = sql;
+    }
+    private async Task Work(Func<Task> action)
+    {
+        if (_busy) return;
+        _busy = true; _error = null;
+        try { await action(); }
+        catch (Exception e) { _error = e.Message; }
+        finally { _busy = false; }
+    }
+    private void Invalidate() { _plan = null; _ack = false; _history = null; _run = null; }
+    private void Release() { if (_handle is not null) Folders.Release(_handle); _handle = null; }
+    private Task ConfiguredChanged() => Work(async () => { Release(); await Load(); });
+    private Task Pick() => Work(async () =>
+    {
+        string? handle = await JS.InvokeAsync<string?>("desktopShellInterop.projectFolder");
+        if (handle is null) return;
+        Release(); _handle = handle; _configured = ""; _gitOutput = ""; await Load();
+    });
+    private async Task Load()
+    {
+        _project = null; _revision = null; _stageFiles = []; Invalidate();
+        if (Root is not { } root || !File.Exists(Path.Combine(root, DatabaseProject.ManifestName))) return;
+        if (_handle is not null)
+        {
+            try { _stageFiles = await ProjectGit.FilesAsync(root, false, _life.Token); }
+            catch (InvalidOperationException) { /* A new project can be validated before git init. */ }
+        }
+        _project = DatabaseProject.Load(root);
+        if (!_project.Manifest.Environments.Contains(_environment)) _environment = _project.Manifest.Environments[0];
+        _revision = await ProjectGit.RevisionAsync(_project, _life.Token);
+    }
+    private string LocalRoot() => _handle is not null ? Folders.Resolve(_handle) : throw new InvalidOperationException("Choose a desktop folder.");
+    private Task Init() => Work(async () => { DatabaseProject.Initialize(LocalRoot(), _envs.Split(',', StringSplitOptions.TrimEntries)); await Load(); });
+    private Task Git(string action, string value) => Work(async () =>
+    {
+        string root = LocalRoot();
+        _gitOutput = await ProjectGit.WorkspaceAsync(root, action, value, _life.Token);
+        await Load();
+    });
+    private Task SaveDraft() => Work(async () =>
+    { DatabaseProject.SaveDraft(LocalRoot(), _filename, _draft); _draft = ""; _filename = ""; await Load(); });
+    private async Task WithTarget(Func<ICSharpDbClient,Task> operation)
+    {
+        var binding = new DeploymentBinding(Settings["Transport"] ?? "direct",
+            Settings["Address"] ?? throw new InvalidOperationException($"Configure DatabaseProjects:Environments:{_environment}:Address."), Settings["ApiKey"]);
+        if (binding.Transport.Equals("direct", StringComparison.OrdinalIgnoreCase))
+        {
+            await using var lease = Holder.CaptureClient();
+            if (Path.IsPathFullyQualified(lease.Client.DataSource) && string.Equals(Path.GetFullPath(binding.Address),
+                Path.GetFullPath(lease.Client.DataSource), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            {
+                await operation(lease.Client);
+                return;
+            }
+        }
+        await using var db = binding.Open();
+        await operation(db);
+    }
+    private Task Baseline() => Work(async () =>
+    { await WithTarget(db => DatabaseDeployment.CaptureBaselineAsync(LocalRoot(), db, _life.Token)); await Load(); });
+    private Task Plan(bool adopt) => Work(async () =>
+    { await Load(); await WithTarget(async db => _plan = await DatabaseDeployment.PlanAsync(_project!, _environment, db, adopt, _life.Token)); });
+    private string SqlFor(long id) => id == 0 ? _project!.Baseline.Sql : _project!.Migrations.Single(x => x.Id == id).Sql;
+    private Task Apply() => Work(async () =>
+    { await WithTarget(async db => _run = await DatabaseDeployment.ApplyAsync(Root!, _environment, db, _plan!, _ack, _life.Token)); _plan = null; _history = null; });
+    private Task LoadHistory() => Work(async () =>
+    { await WithTarget(async db => _history = await DatabaseDeployment.HistoryAsync(db, _project!.Manifest.ProjectId, _environment, _life.Token)); });
+    private Task Export(bool html) => Work(async () =>
+    {
+        await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/documenter.js");
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(DatabaseDeployment.Report(_run!, html)));
+        using var file = new DotNetStreamReference(stream);
+        await module.InvokeVoidAsync("download", $"deployment-{_run!.Id}.{(html ? "html" : "json")}", html ? "text/html" : "application/json", file);
+    });
+    public void Dispose() { _life.Cancel(); Release(); _life.Dispose(); }
+}

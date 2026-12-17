@@ -115,6 +115,18 @@
                             case TabKind.TestDataGenerator:
                                 <TestDataGeneratorTab @key="tab.Id" Tab="tab" />
                                 break;
+                            case TabKind.DataProfiler:
+                                <DataProfilerTab @key="tab.Id" Tab="tab" />
+                                break;
+                            case TabKind.PerformanceWorkbench:
+                                <PerformanceWorkbenchTab @key="tab.Id" Tab="tab" />
+                                break;
+                            case TabKind.DatabaseProjects:
+                                <DatabaseProjectsTab @key="tab.Id" Tab="tab" />
+                                break;
+                            case TabKind.Jobs:
+                                <JobsTab @key="tab.Id" Tab="tab" />
+                                break;
                             case TabKind.DataHygiene:
                                 <DataHygieneTab @key="tab.Id"
                                                 Tab="tab" />

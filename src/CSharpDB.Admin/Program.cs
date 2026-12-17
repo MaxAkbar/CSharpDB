@@ -8,6 +8,7 @@ using CSharpDB.Admin.Services;
 using CSharpDB.Client;
 using CSharpDB.CodeModules;
 using CSharpDB.Primitives;
+using CSharpDB.Jobs;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -66,7 +67,26 @@ builder.Services.AddSingleton(sp =>
 builder.Services.AddSingleton<CSharpDB.Observability.CSharpDbHostState>();
 builder.Services.AddSingleton<AdminHostReadinessService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<AdminHostReadinessService>());
+builder.Services.AddSingleton<JobsHostService>(sp =>
+{
+    var holder = sp.GetRequiredService<DatabaseClientHolder>();
+    var readiness = sp.GetRequiredService<AdminHostReadinessService>();
+    var host = new JobsHostService(() =>
+    {
+        var lease = holder.CaptureClient();
+        return new JobsConnection(lease.Client, holder.MasterCatalogDataSource, lease.DisposeAsync, () => readiness.Snapshot.IsReady && lease.IsCurrent);
+    }, Environment.MachineName + " / Studio", sp.GetRequiredService<ILogger<JobsHostService>>(),
+        client => new JobExecutor(client, sp.GetRequiredService<DbFunctionRegistry>(), sp.GetRequiredService<DbCommandRegistry>(), sp.GetRequiredService<DbExtensionPolicy>()));
+    holder.DatabaseChanging += host.SuspendAsync;
+    holder.DatabaseChangeCompleted += host.Resume;
+    return host;
+});
+builder.Services.AddSingleton<ICSharpDbJobsClient>(sp => sp.GetRequiredService<JobsHostService>());
+builder.Services.AddHostedService(sp => sp.GetRequiredService<JobsHostService>());
 builder.Services.AddScoped<TabManagerService>();
+builder.Services.AddSingleton<DesktopProjectFolders>();
+builder.Services.AddScoped<QueryCaptureSession>();
+builder.Services.AddScoped<ISqlWorkspaceStore, SqlWorkspaceStore>();
 builder.Services.AddSingleton(sp =>
 {
     var options = sp.GetRequiredService<IConfiguration>()

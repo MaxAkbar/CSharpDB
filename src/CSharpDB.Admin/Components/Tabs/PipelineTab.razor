@@ -5,6 +5,7 @@
 @using CSharpDB.Pipelines.Serialization
 @inject ICSharpDbClient DbClient
 @inject DatabaseClientHolder DbHolder
+@inject TabManagerService TabManager
 @inject ToastService Toast
 @inject DatabaseChangeService Changes
 @implements IAsyncDisposable
@@ -146,7 +147,7 @@
                         @foreach (var pipeline in _pipelines)
                         {
                             <tr>
-                                <td>@pipeline.Name</td>
+                                <td>@pipeline.Name <button class="toolbar-btn" disabled="@_running" @onclick="() => TabManager.OpenJobsTab(CSharpDB.Client.Jobs.JobKind.Pipeline, pipeline.Name)">Schedule</button></td>
                                 <td>@pipeline.Version</td>
                                 <td>@pipeline.Revision</td>
                                 <td>@pipeline.Description</td>

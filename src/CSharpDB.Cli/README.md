@@ -1,5 +1,9 @@
 # CSharpDB.Cli
 
+`DatabaseProjectCommands` routes the `project` and `deploy` command groups to
+the shared DevOps engine. See the [deployment walkthrough](../../www/docs/database-projects.html)
+for environment bindings, plan files and CI reports.
+
 Command-line shell and maintenance tool for CSharpDB.
 
 The built executable is named `csharpdb`. It can open a local database directly
@@ -94,9 +98,12 @@ csharpdb drift <dbfile> --baseline <archive-or-dbfile> [--table <name>] [--key <
 The compare commands accept existing database files and `.csdbtable` archives.
 Schema compare reports source-to-target structural differences. Data compare
 uses a primary key by default or an explicit `--key` list for tables without a
-stable primary key. Script output is preview-only and should be reviewed before
-execution. The drift command returns a warning exit code when differences are
-found so CI can fail on drift.
+stable primary key. Data comparison's `--max-preview` limits report rows only
+(default 100; zero omits preview rows). `--script-out` always includes every
+detected insert, update, and delete, independently of that limit. JSON remains a
+bounded report and does not embed the SQL script. Review generated scripts before
+execution; generation does not apply changes. The drift command returns a warning
+exit code when differences are found so CI can fail on drift.
 
 ETL pipelines:
 

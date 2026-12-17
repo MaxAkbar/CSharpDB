@@ -1,6 +1,7 @@
 @using System.Globalization
 @using CSharpDB.DevOps
 @inject CompareDeployAdminService CompareDeploy
+@inject TabManagerService ProjectTabs
 @inject DatabaseChangeService Changes
 @inject ToastService Toast
 @inject ModalService Modal
@@ -324,6 +325,10 @@
                         @if (!string.IsNullOrWhiteSpace(_script) && !_scriptCurrent)
                         {
                             <span class="data-hygiene-stale">Script is stale</span>
+                        }
+                        @if (_scriptCurrent && !_scriptIsSnapshot && _scriptKind == CompareDeployScriptKind.Schema)
+                        {
+                            <button class="toolbar-btn" @onclick="() => ProjectTabs.OpenDatabaseProjects(_script)">Draft project migration</button>
                         }
                         <button class="toolbar-btn danger" @onclick="ApplyScriptAsync" disabled="@(!CanApplyScript)">
                             <i class="bi bi-play-fill"></i> Apply Script
@@ -829,6 +834,7 @@
 
     private async Task GenerateDataScriptAsync()
     {
+        _scriptCurrent = false;
         await RunAsync("Preview data script", _tableName, async () =>
         {
             CompareDeployRunResult<DataDiffReport> result = await CompareDeploy.CompareDataAsync(
@@ -836,7 +842,8 @@
                 BuildTargetEndpoint(),
                 _tableName,
                 _keyColumns,
-                int.MaxValue);
+                _maxPreviewRows,
+                includeSyncScript: true);
             _dataReport = result.Report;
             _dataElapsed = result.Elapsed;
             _dataSignature = BuildDataSignature();
@@ -860,6 +867,7 @@
         if (_driftReport is null)
             return;
 
+        _scriptCurrent = false;
         await RunAsync("Preview drift data script", _tableName, async () =>
         {
             CompareDeployRunResult<DriftReport> result = await CompareDeploy.CreateDriftReportAsync(
@@ -867,7 +875,8 @@
                 BuildTargetEndpoint(),
                 string.IsNullOrWhiteSpace(_tableName) ? null : _tableName,
                 _keyColumns,
-                int.MaxValue);
+                _maxPreviewRows,
+                includeSyncScript: true);
             _driftReport = result.Report;
             _driftElapsed = result.Elapsed;
             _driftSignature = BuildDriftSignature();
@@ -1037,6 +1046,7 @@
         <span><strong>@report.Summary.SourceOnlyRows</strong> inserts</span>
         <span><strong>@report.Summary.ChangedRows</strong> updates</span>
         <span><strong>@report.Summary.TargetOnlyRows</strong> deletes</span>
+        <span>Showing @report.Rows.Count of @DataDifferenceCount(report) differences</span>
         <span>@FormatElapsed(elapsed)</span>
     </div>;
 
@@ -1053,7 +1063,7 @@
         <tbody>
             @if (report.Rows.Count == 0)
             {
-                <tr><td colspan="5" class="empty-cell">No row differences in preview</td></tr>
+                <tr><td colspan="5" class="empty-cell">@(report.Summary.HasDifferences ? "No preview rows requested; differences are included in the totals." : "No data differences")</td></tr>
             }
             else
             {
