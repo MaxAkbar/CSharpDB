@@ -663,9 +663,18 @@ public sealed class ObservabilityHostTests
         await using WebApplication app = builder.Build();
         app.UseCSharpDbObservability();
 
-        using (var meter = new Meter(
-                   CSharpDbDiagnostics.MeterName,
-                   CSharpDbDiagnostics.InstrumentationVersion))
+        // Other hosts can finish a checkpoint while this process-wide listener is active.
+        // Exercise that overlap without relying on background work to race the test.
+        using var backgroundMeter = new Meter(
+            CSharpDbDiagnostics.MeterName,
+            CSharpDbDiagnostics.InstrumentationVersion);
+        backgroundMeter.CreateHistogram<double>(
+                CSharpDbMetricInstrumentNames.CheckpointDuration,
+                CSharpDbMetricUnits.Seconds)
+            .Record(0.250);
+
+        const string probeVersion = CSharpDbDiagnostics.InstrumentationVersion + "-histogram-test";
+        using (var meter = new Meter(CSharpDbDiagnostics.MeterName, probeVersion))
         {
             foreach (string durationName in durationNames)
             {
@@ -684,23 +693,22 @@ public sealed class ObservabilityHostTests
                 .ForceFlush());
         }
 
+        Metric ProbeHistogram(string name) => Assert.Single(
+            exportedMetrics,
+            metric => metric.MeterName == CSharpDbDiagnostics.MeterName &&
+                      metric.MeterVersion == probeVersion &&
+                      metric.Name == name);
+
         foreach (string durationName in durationNames)
         {
-            Metric duration = Assert.Single(
-                exportedMetrics,
-                metric => metric.Name == durationName);
             AssertExplicitHistogramBoundaries(
-                duration,
+                ProbeHistogram(durationName),
                 CSharpDbTelemetryExporterHostExtensions
                     .DurationHistogramBoundariesSeconds);
         }
 
-        Metric batchSize = Assert.Single(
-            exportedMetrics,
-            static metric => metric.Name ==
-                CSharpDbMetricInstrumentNames.WalCommitBatchSize);
         AssertExplicitHistogramBoundaries(
-            batchSize,
+            ProbeHistogram(CSharpDbMetricInstrumentNames.WalCommitBatchSize),
             CSharpDbTelemetryExporterHostExtensions
                 .WalCommitBatchSizeBoundaries);
     }

@@ -2,12 +2,84 @@ using CSharpDB.Engine;
 using CSharpDB.Admin.Services;
 using CSharpDB.Client;
 using CSharpDB.DevOps;
+using Microsoft.JSInterop;
 
 namespace CSharpDB.Admin.Forms.Tests.Admin;
 
 public sealed class SqlWorkspaceTests
 {
     private static CaptureSlot Slot(string[] columns, params object?[][] rows) => new("database", new(columns,rows));
+
+    [Fact]
+    public async Task FailedWorkspaceWriteReportsStorageErrorWithoutAnnouncingChange()
+    {
+        var failure = new JSException("Storage denied\n    at sqlWorkspace.change");
+        var store = new SqlWorkspaceStore(new WorkspaceJs(invokeError: failure));
+        bool changed = false;
+        store.Changed += _ => changed = true;
+
+        var error = await Assert.ThrowsAsync<IOException>(() => store.ChangeAsync("scope", "clear"));
+
+        Assert.Same(failure, error.InnerException);
+        Assert.DoesNotContain("sqlWorkspace.change", error.Message);
+        Assert.False(changed);
+    }
+
+    [Fact]
+    public async Task DisconnectWhileClosingWorkspaceResponseDoesNotAnnounceSuccess()
+    {
+        var failure = new JSDisconnectedException("Circuit disconnected");
+        var store = new SqlWorkspaceStore(new WorkspaceJs(disposeError: failure));
+        bool changed = false;
+        store.Changed += _ => changed = true;
+
+        var error = await Assert.ThrowsAsync<IOException>(() => store.ChangeAsync("scope", "clear"));
+
+        Assert.Same(failure, error.InnerException);
+        Assert.Contains("Reconnect", error.Message);
+        Assert.False(changed);
+    }
+
+    [Fact]
+    public async Task WorkspaceCancellationIsNotReportedAsStorageFailure()
+    {
+        var canceled = new OperationCanceledException();
+        var store = new SqlWorkspaceStore(new WorkspaceJs(invokeError: canceled));
+
+        Assert.Same(canceled, await Assert.ThrowsAnyAsync<OperationCanceledException>(() => store.ChangeAsync("scope", "read")));
+    }
+
+    [Fact]
+    public async Task WorkspaceNotifiesOnlyForSuccessfulWrites()
+    {
+        var store = new SqlWorkspaceStore(new WorkspaceJs());
+        var changes = new List<string>();
+        store.Changed += changes.Add;
+
+        await store.ChangeAsync("read-scope", "read");
+        await store.ChangeAsync("write-scope", "clear");
+
+        Assert.Equal("write-scope", Assert.Single(changes));
+    }
+
+    private sealed class WorkspaceJs(Exception? invokeError = null, Exception? disposeError = null)
+        : IJSRuntime, IJSStreamReference
+    {
+        private static readonly byte[] Response = """{"history":[],"snippets":[],"paused":false}"""u8.ToArray();
+        public long Length => Response.Length;
+
+        public ValueTask<T> InvokeAsync<T>(string identifier, object?[]? args) =>
+            invokeError is null ? ValueTask.FromResult((T)(object)this) : ValueTask.FromException<T>(invokeError);
+
+        public ValueTask<T> InvokeAsync<T>(string identifier, CancellationToken cancellationToken, object?[]? args) =>
+            throw new NotSupportedException();
+
+        public ValueTask<Stream> OpenReadStreamAsync(long maxAllowedSize, CancellationToken cancellationToken) =>
+            ValueTask.FromResult<Stream>(new MemoryStream(Response, writable: false));
+
+        public ValueTask DisposeAsync() =>
+            disposeError is null ? ValueTask.CompletedTask : ValueTask.FromException(disposeError);
+    }
 
     [Fact]
     public void PersonalScopeRemovesCredentialsAndSeparatesDatabaseAndRoute()

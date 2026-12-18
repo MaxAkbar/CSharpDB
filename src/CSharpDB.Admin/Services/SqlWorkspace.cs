@@ -37,10 +37,23 @@ public sealed class SqlWorkspaceStore(IJSRuntime js) : ISqlWorkspaceStore
 
     public async Task<SqlWorkspacePage> ChangeAsync(string scope, string operation, object? value = null)
     {
-        await using var reference = await js.InvokeAsync<IJSStreamReference>("sqlWorkspace.change", scope, operation, value);
-        await using var stream = await reference.OpenReadStreamAsync(long.MaxValue);
-        var page = await JsonSerializer.DeserializeAsync<SqlWorkspacePage>(stream, Json)
-            ?? throw new IOException("Empty workspace response.");
+        SqlWorkspacePage page;
+        try
+        {
+            await using var reference = await js.InvokeAsync<IJSStreamReference>("sqlWorkspace.change", scope, operation, value);
+            await using var stream = await reference.OpenReadStreamAsync(long.MaxValue);
+            page = await JsonSerializer.DeserializeAsync<SqlWorkspacePage>(stream, Json)
+                ?? throw new IOException("Empty workspace response.");
+        }
+        catch (JSDisconnectedException ex)
+        {
+            throw new IOException("Studio lost its connection. Reconnect and check your workspace before retrying.", ex);
+        }
+        catch (JSException ex)
+        {
+            throw new IOException("Studio could not access the SQL workspace. Check local storage permissions and available space.", ex);
+        }
+
         if (operation != "read") Changed?.Invoke(scope);
         return page;
     }
