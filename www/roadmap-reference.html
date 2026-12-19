@@ -30,6 +30,10 @@
     <style>
         .doc-toc .toc-child a { padding-left: 14px; font-size: 0.83rem; }
         .source-ref-body .code-block { margin: 20px 0 24px; }
+        @media (max-width: 768px) {
+            .source-ref-body { overflow-wrap: anywhere; }
+            .source-ref-body .doc-table { display: block; overflow-x: auto; }
+        }
     </style>
 </head>
 <body>
@@ -62,7 +66,7 @@
             </aside>
 
             <div class="doc-content source-ref-body">
-                <div class="callout callout-info"><strong>Archived roadmap.</strong> This page preserves the original <code>docs/roadmap.md</code> and its historical status labels. See the <a href="roadmap.html">current roadmap</a> for plans and <a href="roadmap.html#unreleased">unreleased work</a>, or the <a href="docs/sql.html">SQL Reference</a> for current SQL behavior and limits.</div>
+                <div class="callout callout-info"><strong>Archived roadmap.</strong> This page preserves the original <code>docs/roadmap.md</code> and its historical status labels. See the <a href="roadmap.html">current roadmap</a> for plans and <a href="roadmap.html#studio-tools">released Studio and CLI tools</a>, or the <a href="docs/sql.html">SQL Reference</a> for current SQL behavior and limits.</div>
                 <h1 id="csharpdb-roadmap">CSharpDB Roadmap</h1>
                 <p class="lead">This document outlines the planned direction for CSharpDB, organized by timeframe and priority. Items are roughly ordered by expected impact within each tier; current SQL behavior is documented independently in the SQL Reference.</p>
                 <hr/>

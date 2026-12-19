@@ -75,13 +75,20 @@
                 <p>Short highlights from the published release notes. Dates use UTC publication dates; development work is listed separately below.</p>
                 <nav class="changelog-links" aria-label="Changelog sections">
                     <a href="#unreleased">Unreleased</a>
-                    <a href="#v5.0.0">Latest release</a>
+                    <a href="#v5.1.0">Latest release</a>
                     <a href="#release-history">Earlier releases</a>
                     <a href="https://github.com/MaxAkbar/CSharpDB/releases">All GitHub releases ↗</a>
                 </nav>
-                <article class="news-entry unreleased" id="unreleased" data-release-status="unreleased" data-release-version="5.1.0">
+                <article class="news-entry unreleased" id="unreleased" data-release-status="unreleased">
                     <div class="news-entry-header"><span class="news-badge news-badge-unreleased">Unreleased</span><span class="news-date">Development work · not in a published package</span></div>
-                    <h2>Database deployments, query performance, and scheduled jobs</h2>
+                    <h2>Next release</h2>
+                    <p>Updates for the next release will appear here.</p>
+                </article>
+                <h2 id="published-releases">Published releases</h2>
+                <article class="news-entry" id="v5.1.0" data-release-status="published" data-release-version="5.1.0">
+                    <div class="news-entry-header"><span class="news-badge news-badge-release">Latest release</span><time class="news-date" datetime="2026-12-19">December 19, 2026</time></div>
+                    <h3>v5.1.0 — Database deployments, query performance, and scheduled jobs</h3>
+                    <p>CSharpDB continues to target .NET 11. Upgrade the daemon alongside Studio and the CLI for remote scheduling, result capture, and project deployment.</p>
                     <ul>
                         <li>Use <a href="docs/database-projects.html">Database Projects</a> in Studio or the CLI to review SQL migrations in Git, check for schema drift, and track deployments by environment.</li>
                         <li>Inspect graphical plans in <a href="docs/admin-ui.html#performance-workbench">Performance Workbench</a>. Compare estimated and actual rows, then compare saved timings before and after a change.</li>
@@ -89,10 +96,10 @@
                         <li>Inspect column values with <a href="docs/data-profiler.html">Data Profiler</a> and schedule saved queries, pipelines, and backups with <a href="docs/jobs-and-scheduling.html">Jobs &amp; Scheduling</a>.</li>
                     </ul>
                     <p class="release-note"><strong>Before applying a data sync script</strong>, review the full insert, update, and delete counts. The <a href="docs/database-devops.html#data-compare">Data Compare</a> preview limit only controls how many differences you see.</p>
+                    <p><a href="https://github.com/MaxAkbar/CSharpDB/releases/tag/v5.1.0">Published release notes →</a></p>
                 </article>
-                <h2 id="published-releases">Published releases</h2>
                 <article class="news-entry" id="v5.0.0" data-release-status="published" data-release-version="5.0.0">
-                    <div class="news-entry-header"><span class="news-badge news-badge-release">Latest release</span><time class="news-date" datetime="2026-11-19">November 19, 2026</time></div>
+                    <div class="news-entry-header"><span class="news-badge news-badge-release">Release</span><time class="news-date" datetime="2026-11-19">November 19, 2026</time></div>
                     <h3>v5.0.0 — .NET 11 upgrade</h3>
                     <p>Retarget applications to .NET 11 before updating the CSharpDB runtime packages. Applications staying on .NET 10 can continue using v4.7.1. Existing database files open without conversion, and the EF Core provider continues to use EF Core 10.0.14.</p>
                     <ul>
