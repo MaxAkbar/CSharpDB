@@ -1,12 +1,16 @@
 {
   "coverageFrom": "3.8.0",
-  "verifiedOn": "2026-11-19",
+  "verifiedOn": "2026-12-19",
   "source": "https://api.github.com/repos/MaxAkbar/CSharpDB/releases",
   "notesReview": {
     "version": "5.1.0",
     "sha256": "345cb12d11c0b4b3c354b449c18805f2e9305255bd200b6d306fbc462f0ea8ff"
   },
   "releases": [
+    {
+      "version": "5.1.0",
+      "publishedDate": "2026-12-19"
+    },
     {
       "version": "5.0.0",
       "publishedDate": "2026-11-19"
